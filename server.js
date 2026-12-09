@@ -184,14 +184,17 @@ async function consultarPrecios(codia) {
   codia = String(codia);
   const ya = await preciosConsultados(codia);
   if (ya) return { precios: ya, gastoConsulta: false };
-  const abrir = async () => {
-    const r = await nexoFetch(`/prices/${codia}_CAR`);
-    if (r.status >= 300 && r.status < 400) throw new SinSesion();
-    await r.text();
-  };
-  try { await abrir(); } catch (e) { if (!(e instanceof SinSesion)) throw e; await login(); await abrir(); }
-  await new Promise(r => setTimeout(r, 800));
-  const precios = await preciosConsultados(codia);
+  // Es el mismo pedido que hace la ficha de la versión en Nexo (gasta 1 consulta)
+  const r = await trpc('preciosa.pricesByModel', { codia, vehicleType: 'CAR' });
+  console.log('[nexo] pricesByModel', codia, Array.isArray(r) ? `${r.length} filas` : typeof r);
+  let precios = await preciosConsultados(codia);
+  if (!precios) {
+    // Por si la lista de consultados tarda: leo la respuesta directa
+    const filas = (Array.isArray(r) ? r : (r && (r.prices || r.content)) || [])
+      .map(p => ({ anio: Number(p.year ?? p.anio), precio: Number(p.amount ?? p.price ?? p.precio) }))
+      .filter(p => p.anio && p.precio);
+    if (filas.length) { precios = filas.sort((a, b) => b.anio - a.anio); cachePrecios.set(codia, precios); }
+  }
   if (!precios) throw new Error('Nexo no devolvió precios para esta versión');
   return { precios, gastoConsulta: true };
 }
