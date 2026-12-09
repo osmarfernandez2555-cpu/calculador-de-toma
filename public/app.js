@@ -68,6 +68,19 @@ function sinSesion() {
 }
 
 // ===== estado =====
+// Período de precios: InfoAuto carga precios nuevos el día 3 de cada mes.
+// Al empezar un período nuevo se limpian el historial y los precios guardados.
+function periodoActual(d = new Date()) {
+  let y = d.getFullYear(), m = d.getMonth();
+  if (d.getDate() < 3) { m -= 1; if (m < 0) { m = 11; y -= 1; } }
+  return `${y}-${String(m + 1).padStart(2, '0')}`;
+}
+const PERIODO = periodoActual();
+if (st.get('cot-periodo', null) !== PERIODO) {
+  st.set('cot-hist', []);
+  st.set('cot-precios', {});
+  st.set('cot-periodo', PERIODO);
+}
 let hist = st.get('cot-hist', []);
 let busq = { texto: '', anio: null, pagina: 0, total: 0, lista: [] };
 let sel = null; // {v, precios, anio}

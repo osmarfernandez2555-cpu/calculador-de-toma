@@ -133,7 +133,26 @@ async function trpc(ruta, json) {
 }
 
 // ===================== Operaciones de InfoAuto =====================
-const cachePrecios = new Map(); // codia -> [{year, amount}]
+const cachePrecios = new Map(); // codia -> [{anio, precio}]
+
+// InfoAuto carga precios nuevos el día 3 de cada mes (hora de Argentina, UTC-3):
+// al empezar un período nuevo se vacía la caché de precios.
+function periodoActual() {
+  const d = new Date(Date.now() - 3 * 3600 * 1000);
+  let y = d.getUTCFullYear(), m = d.getUTCMonth();
+  if (d.getUTCDate() < 3) { m -= 1; if (m < 0) { m = 11; y -= 1; } }
+  return `${y}-${String(m + 1).padStart(2, '0')}`;
+}
+let periodoCache = periodoActual();
+function revisarPeriodo() {
+  const p = periodoActual();
+  if (p !== periodoCache) {
+    console.log(`[cache] nuevo período de precios ${p}: se limpian ${cachePrecios.size} versiones`);
+    cachePrecios.clear();
+    periodoCache = p;
+  }
+}
+setInterval(revisarPeriodo, 10 * 60 * 1000);
 
 function separarAnio(texto) {
   const m = String(texto).match(/\b(19[89]\d|20[0-3]\d)\b/);
@@ -169,6 +188,7 @@ async function buscarVersiones(q, pagina = 0) {
 // Gratis: solo lee precios de versiones ya consultadas
 async function preciosConsultados(codia) {
   codia = String(codia);
+  revisarPeriodo();
   if (cachePrecios.has(codia)) return cachePrecios.get(codia);
   const d = await trpc('prices.queriedPricesByCodias', { codias: [codia], vehicleType: 'CAR', historical: null });
   const item = (d || []).find(x => String(x.codia) === codia);
@@ -218,7 +238,7 @@ const err = (msg, status = 400) => Object.assign(new Error(msg), { status });
 app.get('/api/estado', auth, h(async () => {
   let conectado = false, error = null;
   try { await trpc('prices.dollarPrice', null); conectado = true; } catch (e) { error = e.message; }
-  return { conectado, error, ultimoLogin, versionesEnCache: cachePrecios.size, requiereToken: !!APP_TOKEN };
+  return { conectado, error, ultimoLogin, versionesEnCache: cachePrecios.size, periodoPrecios: periodoCache, requiereToken: !!APP_TOKEN };
 }));
 
 app.get('/api/reglas', (req, res) => res.json({ ok: true, reglas: REGLAS, nota: 'Los dos porcentajes se suman y se aplican sobre el precio de InfoAuto' }));
