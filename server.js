@@ -77,15 +77,27 @@ async function login() {
     jar.clear();
     const r1 = await nexoFetch('/api/auth/csrf');
     const { csrfToken } = await r1.json();
-    const body = new URLSearchParams({ email: EMAIL, password: PASSWORD, csrfToken, callbackUrl: NEXO + '/', json: 'true' });
+    // El formulario de Nexo manda el correo en el campo "username"
+    const body = new URLSearchParams({
+      username: EMAIL.trim(), password: PASSWORD, csrfToken,
+      callbackUrl: NEXO + '/', redirect: 'false', json: 'true'
+    });
     const r2 = await nexoFetch('/api/auth/callback/credentials', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      headers: {
+        'Content-Type': 'application/x-www-form-urlencoded',
+        Origin: NEXO,
+        Referer: NEXO + '/login'
+      },
       body
     });
     let loc = r2.headers.get('location') || '';
     if (r2.status === 200) { try { loc = (await r2.json()).url || ''; } catch (e) {} }
-    if (!tieneSesion() || /error=/i.test(loc)) throw new Error('Nexo rechazó el inicio de sesión. Revisá NEXO_EMAIL y NEXO_PASSWORD.');
+    console.log('[nexo] login respuesta', r2.status, '| destino:', loc.replace(/\?.*$/, '') || '-', '| error:', (loc.match(/error=([^&]+)/) || [])[1] || '-', '| cookies:', [...jar.keys()].join(', '));
+    if (!tieneSesion() || /error=/i.test(loc)) {
+      const motivo = (loc.match(/error=([^&]+)/) || [])[1];
+      throw new Error('Nexo rechazó el inicio de sesión' + (motivo ? ` (${decodeURIComponent(motivo)})` : '') + '. Revisá NEXO_EMAIL y NEXO_PASSWORD.');
+    }
     ultimoLogin = new Date();
     console.log('[nexo] sesión iniciada', ultimoLogin.toISOString());
   })();
