@@ -1,0 +1,16 @@
+{
+  "name": "cotizador-tutu",
+  "version": "1.0.0",
+  "description": "Cotizador de usados de Tutu Automotores: busca el precio en InfoAuto Nexo y calcula la oferta de toma",
+  "main": "server.js",
+  "type": "commonjs",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "dependencies": {
+    "express": "^4.21.2"
+  }
+}

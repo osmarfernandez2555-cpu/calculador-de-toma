@@ -1,0 +1,129 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="icon" href="icono.png">
+<title>Cotizador de usados · Tutu</title>
+<link href="https://fonts.googleapis.com/css2?family=Montserrat:ital,wght@0,400;0,600;0,700;0,900;1,900&display=swap" rel="stylesheet">
+<style>
+:root{--bg:#0F1B2A;--bg2:#152538;--line:#24384f;--ink:#fff;--mut:#9fb3c8;--az:#2069A4;--az2:#2F5798;--vd:#82B735}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Montserrat,system-ui,sans-serif}
+.band{padding:clamp(18px,3vw,40px) max(4vw,16px);max-width:1240px;margin:0 auto}
+h1,h2{font-weight:900;font-style:italic;line-height:1.05;margin:0}
+.num{font-variant-numeric:tabular-nums;white-space:nowrap}
+button{font:inherit;cursor:pointer}
+button:focus-visible,input:focus-visible{outline:3px solid var(--vd);outline-offset:2px}
+.top{background:linear-gradient(120deg,var(--az2),var(--az))}
+.top .band{display:flex;flex-wrap:wrap;gap:12px 20px;align-items:center;justify-content:space-between;padding-block:16px}
+.top img{height:42px;display:block}
+.est{font-size:14px;font-weight:700;background:rgba(15,27,42,.35);padding:8px 14px;border-radius:999px}
+.grid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:clamp(18px,3vw,32px);align-items:start}
+@media(max-width:860px){.grid{grid-template-columns:minmax(0,1fr)}}
+.ttl{font-size:clamp(30px,4vw,44px);margin-bottom:6px}
+.sub{color:var(--mut);margin:0 0 18px}
+label{display:grid;gap:6px;font-weight:600;font-size:14px;color:var(--mut)}
+.in{display:flex;align-items:center;background:var(--bg2);border:1.5px solid var(--line);border-radius:12px;padding:0 14px}
+.in:focus-within{border-color:var(--az)}
+.in span{color:var(--mut);font-weight:700}
+input{flex:1;font:inherit;font-size:19px;font-weight:700;color:var(--ink);background:none;border:0;outline:0;padding:12px 8px;min-height:52px}
+form{display:grid;gap:14px}
+.row{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,1fr);gap:12px}
+.go{background:var(--vd);color:#0F1B2A;border:0;border-radius:12px;font-weight:700;padding:14px 20px;min-height:52px;font-size:16px}
+.gh{background:#e8eef5;color:#0F1B2A;border:0;border-radius:10px;font-weight:700;padding:11px 15px;min-height:44px}
+.msg{min-height:22px;font-size:14px;font-weight:600;color:var(--mut)}
+.msg.err{color:#ff9d8f}
+.vers{list-style:none;margin:14px 0 0;padding:0;display:grid;gap:8px}
+.vers li{background:var(--bg2);border:1.5px solid var(--line);border-radius:12px;padding:12px 14px;display:flex;gap:10px;align-items:center;justify-content:space-between;flex-wrap:wrap}
+.vers li.sel{border-color:var(--vd)}
+.vers b{display:block}.vers small{color:var(--mut)}
+.vers button{background:var(--az);color:#fff;border:0;border-radius:10px;font-weight:700;padding:10px 14px;min-height:44px}
+.more{margin-top:10px;background:none;border:1px solid var(--line);color:var(--ink);border-radius:10px;padding:10px 14px}
+.tk{background:#fff;color:#0F1B2A;border-radius:18px;padding:clamp(20px,3vw,30px);box-shadow:0 24px 60px rgba(0,0,0,.35)}
+.tk small{display:block;font-weight:700;font-size:13px;color:#4a5d72}
+.auto{font-weight:900;font-size:18px;margin:2px 0 10px}
+.big{font-size:clamp(40px,6.5vw,64px);font-weight:900;font-style:italic;line-height:1;color:var(--az2);margin:4px 0}
+.dto{font-weight:700;color:#4a5d72;margin:0 0 16px}
+.yrs{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:14px}
+.yrs button{border:1.5px solid #cfdae6;background:#fff;color:#0F1B2A;border-radius:999px;padding:7px 12px;font-weight:700;font-size:14px;min-height:38px}
+.yrs button.on{background:var(--az);border-color:var(--az);color:#fff}
+.bar{display:flex;height:16px;border-radius:8px;overflow:hidden;background:#e8eef5;margin-bottom:6px}
+.bar i{display:block;transition:width .35s}
+.b1{background:var(--az)}.b2{background:#e2574c}.b3{background:#f2a33a}
+.lg{display:flex;flex-wrap:wrap;gap:4px 14px;font-size:13px;color:#4a5d72;margin-bottom:14px}
+.lg b{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:5px;vertical-align:middle}
+table{width:100%;border-collapse:collapse;font-size:15px}
+td{padding:9px 0;border-top:1px solid #e3e9f0}td:last-child{text-align:right}
+tr.tot td{font-weight:900;border-top:2px solid #0F1B2A;font-size:17px}
+.act{display:flex;flex-wrap:wrap;gap:10px;margin-top:16px}
+.cost{background:#fff6e0;border:1px solid #f2c46b;border-radius:12px;padding:14px;margin:6px 0 4px;color:#5a4300;font-weight:600}
+.cost .go{margin-top:10px}
+.empty{color:#4a5d72;margin:8px 0}
+.two{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:clamp(18px,3vw,32px);padding-top:0}
+@media(max-width:860px){.two{grid-template-columns:minmax(0,1fr)}}
+.two h2{font-size:22px;margin-bottom:10px}
+.card{background:var(--bg2);border:1px solid var(--line);border-radius:14px;padding:16px 18px}
+.card td{border-color:var(--line)}.card td:first-child{color:var(--mut)}
+.card h3{margin:0 0 4px;font-size:14px;color:var(--mut)}.card h3+table{margin-bottom:12px}
+.hl{list-style:none;margin:0;padding:0}
+.hl li{display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;padding:10px 0;border-top:1px solid var(--line)}
+.hl li:first-child{border-top:0}
+.hl .d{color:var(--mut);font-size:13px}
+.hl button{font-size:13px;color:var(--mut);background:none;border:1px solid var(--line);border-radius:8px;padding:6px 10px}
+.note{color:var(--mut);font-size:13px;margin:10px 0 0}
+@media (prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+</head>
+<body>
+<header class="top"><div class="band">
+  <img src="logo.png" alt="Tutu Automotores">
+  <span class="est" id="est">Nexo: sin verificar</span>
+</div></header>
+
+<div class="band" id="tokbox" hidden style="padding-bottom:0"><form id="tf" class="card" style="display:flex;gap:10px;flex-wrap:wrap;align-items:end"><label style="flex:1">Clave de acceso del cotizador<div class="in"><input id="tok" type="password" autocomplete="current-password"></div></label><button class="go" type="submit">Entrar</button></form></div>
+<main class="band grid">
+<section>
+  <h1 class="ttl">Cotizador de usados</h1>
+  <p class="sub">Escribí el auto con versión y año, y los kilómetros. Busca el precio en InfoAuto y calcula la oferta de toma.</p>
+  <form id="f" autocomplete="off">
+    <label>Auto, versión y año
+      <div class="in"><input id="q" placeholder="Ej.: 208 allure 2017" required></div>
+    </label>
+    <div class="row">
+      <label>Kilometraje<div class="in"><input id="km" inputmode="numeric" placeholder="0"><span>km</span></div></label>
+      <button class="go" type="submit" id="bb">Buscar</button>
+    </div>
+  </form>
+  <div class="msg" id="ms" aria-live="polite"></div>
+  <ul class="vers" id="vs"></ul>
+  <button class="more" id="mas" hidden type="button">Ver más versiones</button>
+</section>
+
+<section class="tk" aria-live="polite" id="tk">
+  <small>Oferta de toma</small>
+  <div class="auto" id="au">Elegí una versión de la lista</div>
+  <div id="cuerpo"><p class="empty">Cuando elijas la versión, acá aparecen el precio de InfoAuto y la oferta.</p></div>
+</section>
+</main>
+
+<section class="band two">
+  <div>
+    <h2>Reglas de la toma</h2>
+    <div class="card">
+      <h3>Descuento sobre InfoAuto, por precio</h3>
+      <table><tbody id="rp"></tbody></table>
+      <h3>Depreciación por kilometraje</h3>
+      <table><tbody id="rk"></tbody></table>
+      <p class="note">Los dos porcentajes se suman y se aplican sobre el precio de InfoAuto. Ejemplo: $12.000.000 con 120.000 km → 25% + 2% = 27% menos.</p>
+    </div>
+  </div>
+  <div>
+    <h2>Historial</h2>
+    <div class="card"><ul class="hl" id="hi"></ul></div>
+    <p class="note">Las versiones ya consultadas se vuelven a ver sin gastar consultas de Nexo. Una versión nueva gasta 1 consulta y trae todos sus años.</p>
+  </div>
+</section>
+<script src="app.js"></script>
+</body>
+</html>

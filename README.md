@@ -1,0 +1,79 @@
+# Cotizador Tutu · InfoAuto
+
+App web de Tutu Automotores. El vendedor escribe el auto ("208 allure 2017") y los km; la app busca la versión y el precio en InfoAuto Nexo y calcula la oferta de toma.
+
+## Reglas de toma
+
+- Precio InfoAuto hasta $15.000.000: −25%
+- De $15.000.000 a $50.000.000: −20%
+- Más de $50.000.000: −15%
+- Kilometraje: menos de 50.000 km 0% · 50.000–100.000 km 1% · 100.001–150.000 km 2% · 150.001–240.000 km 3% · más de 240.000 km 4%
+- Los dos porcentajes se suman y se aplican sobre el precio de InfoAuto.
+
+Las reglas están en `server.js`, en `REGLAS`.
+
+## Consultas de Nexo
+
+- Buscar versiones: gratis.
+- Ver precios de una versión ya consultada: gratis.
+- Versión nueva: gasta 1 consulta y trae todos los años. La app pide confirmación antes.
+
+## Deploy en Railway
+
+1. Subí esta carpeta a un repo nuevo de GitHub (por ejemplo `cotizador-tutu`).
+2. En Railway: New Project → Deploy from GitHub repo → elegí el repo.
+3. En Variables agregá:
+   - `NEXO_EMAIL`: el correo del usuario de Nexo
+   - `NEXO_PASSWORD`: su contraseña
+   - `APP_TOKEN`: una clave cualquiera para que solo entren los de Tutu (opcional, recomendado)
+4. Settings → Networking → Generate Domain.
+5. Abrí el dominio. Si pusiste `APP_TOKEN`, la página te pide esa clave una vez.
+
+### Errores comunes
+
+- "Faltan NEXO_EMAIL y NEXO_PASSWORD": no cargaste las variables o falta redeploy.
+- "Nexo rechazó el inicio de sesión": correo o contraseña mal escritos.
+- La sesión del navegador de Nexo se cierra sola: Nexo permite una sesión por usuario; usá un usuario de Nexo aparte para el servidor.
+- "Token inválido": la clave de la página no coincide con `APP_TOKEN`.
+- Ver detalle en Railway → Deployments → View logs (busca líneas `[nexo]` y `[api]`).
+
+## API (para conectar con otros proyectos)
+
+Si hay `APP_TOKEN`, mandarlo en el header `x-api-key`.
+
+- `GET /api/estado`: si el servidor está conectado a Nexo.
+- `GET /api/reglas`: las reglas de toma (`hasta: null` = sin tope).
+- `GET /api/buscar?q=208 allure 2017`: versiones (gratis).
+- `GET /api/precios/:codia`: precios por año si la versión ya fue consultada (gratis), si no `precios: null`.
+- `POST /api/consultar/:codia`: abre la versión en Nexo (1 consulta si es nueva).
+- `POST /api/cotizar`: cotización completa.
+
+Ejemplos de `/api/cotizar`:
+
+```json
+{ "codia": "320672", "anio": 2017, "km": 120000 }
+```
+
+```json
+{ "q": "208 allure 2017", "km": 120000, "gastarConsulta": true }
+```
+
+Respuesta:
+
+```json
+{
+  "ok": true,
+  "codia": "320672",
+  "anio": 2017,
+  "cotizacion": {
+    "precioInfoauto": 13700000,
+    "km": 120000,
+    "descuentoPrecio": { "pct": 25, "monto": 3425000 },
+    "descuentoKm": { "pct": 2, "monto": 274000 },
+    "descuentoTotalPct": 27,
+    "oferta": 10001000
+  }
+}
+```
+
+Si la versión no está consultada y no mandás `gastarConsulta: true`, responde `necesitaConsulta: true` sin gastar nada. Con `q`, usa la primera versión que coincide y devuelve las otras en `alternativas`.

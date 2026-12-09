@@ -1,0 +1,251 @@
+// Cotizador Tutu · InfoAuto — servidor
+// Inicia sesión en InfoAuto Nexo con NEXO_EMAIL / NEXO_PASSWORD y expone una API de cotización.
+const express = require('express');
+const path = require('path');
+
+const NEXO = 'https://nexo.infoauto.com.ar';
+const PORT = process.env.PORT || 3000;
+const EMAIL = process.env.NEXO_EMAIL;
+const PASSWORD = process.env.NEXO_PASSWORD;
+const APP_TOKEN = process.env.APP_TOKEN || ''; // si se define, la API pide este token
+
+// ===================== Reglas de toma de Tutu =====================
+const REGLAS = {
+  precio: [
+    { hasta: 15_000_000, pct: 25, texto: 'Hasta $15.000.000' },
+    { hasta: 50_000_000, pct: 20, texto: 'De $15.000.000 a $50.000.000' },
+    { hasta: Infinity, pct: 15, texto: 'Más de $50.000.000' }
+  ],
+  km: [
+    { hasta: 49_999, pct: 0, texto: 'Menos de 50.000 km' },
+    { hasta: 100_000, pct: 1, texto: '50.000 a 100.000 km' },
+    { hasta: 150_000, pct: 2, texto: '100.001 a 150.000 km' },
+    { hasta: 240_000, pct: 3, texto: '150.001 a 240.000 km' },
+    { hasta: Infinity, pct: 4, texto: 'Más de 240.000 km' }
+  ]
+};
+
+function cotizar(precioInfoauto, km) {
+  const rp = REGLAS.precio.find(r => precioInfoauto <= r.hasta);
+  const rk = REGLAS.km.find(r => km <= r.hasta);
+  const descPrecio = Math.round(precioInfoauto * rp.pct / 100);
+  const descKm = Math.round(precioInfoauto * rk.pct / 100);
+  return {
+    precioInfoauto,
+    km,
+    descuentoPrecio: { pct: rp.pct, monto: descPrecio, regla: rp.texto },
+    descuentoKm: { pct: rk.pct, monto: descKm, regla: rk.texto },
+    descuentoTotalPct: rp.pct + rk.pct,
+    oferta: precioInfoauto - descPrecio - descKm
+  };
+}
+
+// ===================== Sesión de Nexo =====================
+const jar = new Map(); // cookies de Nexo
+let loginEnCurso = null;
+let ultimoLogin = null;
+
+function guardarCookies(res) {
+  const lista = typeof res.headers.getSetCookie === 'function' ? res.headers.getSetCookie() : [];
+  for (const c of lista) {
+    const [par] = c.split(';');
+    const i = par.indexOf('=');
+    if (i < 1) continue;
+    const nombre = par.slice(0, i).trim();
+    const valor = par.slice(i + 1).trim();
+    if (!valor || /max-age=0/i.test(c) || /expires=thu, 01 jan 1970/i.test(c)) jar.delete(nombre);
+    else jar.set(nombre, valor);
+  }
+}
+const cookieHeader = () => [...jar].map(([k, v]) => `${k}=${v}`).join('; ');
+const tieneSesion = () => [...jar.keys()].some(k => k.includes('session-token'));
+
+async function nexoFetch(url, opts = {}) {
+  const res = await fetch(url.startsWith('http') ? url : NEXO + url, {
+    ...opts,
+    redirect: 'manual',
+    headers: { 'User-Agent': 'Mozilla/5.0 CotizadorTutu/1.0', Cookie: cookieHeader(), ...(opts.headers || {}) }
+  });
+  guardarCookies(res);
+  return res;
+}
+
+async function login() {
+  if (!EMAIL || !PASSWORD) throw new Error('Faltan NEXO_EMAIL y NEXO_PASSWORD en las variables del servidor');
+  if (loginEnCurso) return loginEnCurso;
+  loginEnCurso = (async () => {
+    jar.clear();
+    const r1 = await nexoFetch('/api/auth/csrf');
+    const { csrfToken } = await r1.json();
+    const body = new URLSearchParams({ email: EMAIL, password: PASSWORD, csrfToken, callbackUrl: NEXO + '/', json: 'true' });
+    const r2 = await nexoFetch('/api/auth/callback/credentials', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body
+    });
+    let loc = r2.headers.get('location') || '';
+    if (r2.status === 200) { try { loc = (await r2.json()).url || ''; } catch (e) {} }
+    if (!tieneSesion() || /error=/i.test(loc)) throw new Error('Nexo rechazó el inicio de sesión. Revisá NEXO_EMAIL y NEXO_PASSWORD.');
+    ultimoLogin = new Date();
+    console.log('[nexo] sesión iniciada', ultimoLogin.toISOString());
+  })();
+  try { await loginEnCurso; } finally { loginEnCurso = null; }
+}
+
+class SinSesion extends Error {}
+
+async function trpcUnaVez(ruta, json) {
+  const url = `/api/trpc/${ruta}?batch=1&input=${encodeURIComponent(JSON.stringify({ 0: { json } }))}`;
+  const res = await nexoFetch(url);
+  if (res.status >= 300 && res.status < 400) throw new SinSesion();
+  const data = await res.json().catch(() => null);
+  const x = Array.isArray(data) ? data[0] : data;
+  if (!x) throw new Error('Respuesta vacía de Nexo');
+  if (x.error) {
+    const d = x.error.json || {};
+    const code = d.data && d.data.code;
+    if (res.status === 401 || code === 'UNAUTHORIZED' || code === 'FORBIDDEN' || (d.data && d.data.sessionSuperseded)) throw new SinSesion();
+    throw new Error(d.message || 'Error de Nexo');
+  }
+  return x.result.data.json;
+}
+
+async function trpc(ruta, json) {
+  if (!tieneSesion()) await login();
+  try { return await trpcUnaVez(ruta, json); }
+  catch (e) {
+    if (!(e instanceof SinSesion)) throw e;
+    await login();
+    return trpcUnaVez(ruta, json);
+  }
+}
+
+// ===================== Operaciones de InfoAuto =====================
+const cachePrecios = new Map(); // codia -> [{year, amount}]
+
+function separarAnio(texto) {
+  const m = String(texto).match(/\b(19[89]\d|20[0-3]\d)\b/);
+  return {
+    anio: m ? Number(m[1]) : null,
+    texto: String(texto).replace(m ? m[0] : '', ' ').replace(/\s+/g, ' ').trim()
+  };
+}
+
+async function buscarVersiones(q, pagina = 0) {
+  const { texto, anio } = separarAnio(q);
+  if (!texto) throw new Error('Escribí marca, modelo y versión');
+  const d = await trpc('preciosa.models', {
+    pageIndex: pagina, pageSize: 20, vehicleType: 'CAR',
+    brandId: null, groupId: null, queryString: texto, historical: null, withFeatures: false
+  });
+  const versiones = (d.content || []).map(v => ({
+    codia: String(v.codia),
+    marca: v.brand?.name || '',
+    modelo: v.group?.name || '',
+    descripcion: v.description,
+    nombre: `${v.brand?.name || ''} ${v.description}`.trim(),
+    desde: v.prices_from,
+    hasta: v.prices_to,
+    tienePrecioEnAnio: anio ? (v.prices_from <= anio && anio <= v.prices_to) : null,
+    yaConsultada: cachePrecios.has(String(v.codia)),
+    foto: v.photo_url || null
+  }));
+  if (anio) versiones.sort((a, b) => Number(b.tienePrecioEnAnio) - Number(a.tienePrecioEnAnio));
+  return { texto, anio, pagina, paginas: d.pages, total: d.totalElements, versiones };
+}
+
+// Gratis: solo lee precios de versiones ya consultadas
+async function preciosConsultados(codia) {
+  codia = String(codia);
+  if (cachePrecios.has(codia)) return cachePrecios.get(codia);
+  const d = await trpc('prices.queriedPricesByCodias', { codias: [codia], vehicleType: 'CAR', historical: null });
+  const item = (d || []).find(x => String(x.codia) === codia);
+  const precios = item && item.prices && item.prices.length
+    ? item.prices.map(p => ({ anio: p.year, precio: p.amount })).sort((a, b) => b.anio - a.anio)
+    : null;
+  if (precios) cachePrecios.set(codia, precios);
+  return precios;
+}
+
+// Gasta 1 consulta de Nexo: abre la ficha de la versión
+async function consultarPrecios(codia) {
+  codia = String(codia);
+  const ya = await preciosConsultados(codia);
+  if (ya) return { precios: ya, gastoConsulta: false };
+  const abrir = async () => {
+    const r = await nexoFetch(`/prices/${codia}_CAR`);
+    if (r.status >= 300 && r.status < 400) throw new SinSesion();
+    await r.text();
+  };
+  try { await abrir(); } catch (e) { if (!(e instanceof SinSesion)) throw e; await login(); await abrir(); }
+  await new Promise(r => setTimeout(r, 800));
+  const precios = await preciosConsultados(codia);
+  if (!precios) throw new Error('Nexo no devolvió precios para esta versión');
+  return { precios, gastoConsulta: true };
+}
+
+// ===================== API =====================
+const app = express();
+app.use(express.json());
+
+function auth(req, res, next) {
+  if (!APP_TOKEN) return next();
+  const t = req.get('x-api-key') || req.query.token;
+  if (t === APP_TOKEN) return next();
+  res.status(401).json({ ok: false, error: 'Token inválido', necesitaToken: true });
+}
+const h = fn => async (req, res) => {
+  try { res.json({ ok: true, ...(await fn(req)) }); }
+  catch (e) { console.error('[api]', e.message); res.status(e.status || 500).json({ ok: false, error: e.message }); }
+};
+const err = (msg, status = 400) => Object.assign(new Error(msg), { status });
+
+app.get('/api/estado', auth, h(async () => {
+  let conectado = false, error = null;
+  try { await trpc('prices.dollarPrice', null); conectado = true; } catch (e) { error = e.message; }
+  return { conectado, error, ultimoLogin, versionesEnCache: cachePrecios.size, requiereToken: !!APP_TOKEN };
+}));
+
+app.get('/api/reglas', (req, res) => res.json({ ok: true, reglas: REGLAS, nota: 'Los dos porcentajes se suman y se aplican sobre el precio de InfoAuto' }));
+
+// GET /api/buscar?q=208 allure 2017&pagina=0   (gratis)
+app.get('/api/buscar', auth, h(async req => buscarVersiones(req.query.q || '', Number(req.query.pagina) || 0)));
+
+// GET /api/precios/:codia   (gratis; precios:null si la versión no está consultada)
+app.get('/api/precios/:codia', auth, h(async req => ({ codia: req.params.codia, precios: await preciosConsultados(req.params.codia) })));
+
+// POST /api/consultar/:codia   (gasta 1 consulta si la versión es nueva)
+app.post('/api/consultar/:codia', auth, h(async req => ({ codia: req.params.codia, ...(await consultarPrecios(req.params.codia)) })));
+
+// POST /api/cotizar  { codia, anio, km, gastarConsulta? }
+//   o bien           { q: "208 allure 2017", km, gastarConsulta? }  (usa la primera versión que coincide)
+app.post('/api/cotizar', auth, h(async req => {
+  const b = req.body || {};
+  const km = Number(String(b.km ?? 0).replace(/\D/g, '')) || 0;
+  let codia = b.codia ? String(b.codia) : null;
+  let anio = b.anio ? Number(b.anio) : null;
+  let version = null, alternativas = [];
+  if (!codia) {
+    if (!b.q) throw err('Mandá codia y anio, o q con el auto (ej.: "208 allure 2017")');
+    const r = await buscarVersiones(b.q);
+    anio = anio || r.anio;
+    const validas = r.versiones.filter(v => v.tienePrecioEnAnio !== false);
+    if (!validas.length) throw err('No encontré versiones con precio para ese auto y año', 404);
+    version = validas[0]; codia = version.codia;
+    alternativas = validas.slice(1, 10);
+  }
+  let precios = await preciosConsultados(codia), gastoConsulta = false;
+  if (!precios) {
+    if (!b.gastarConsulta) {
+      return { necesitaConsulta: true, codia, version, alternativas, mensaje: 'Esta versión no está consultada. Reenviá con gastarConsulta:true para gastar 1 consulta de Nexo.' };
+    }
+    const c = await consultarPrecios(codia);
+    precios = c.precios; gastoConsulta = c.gastoConsulta;
+  }
+  const fila = (anio && precios.find(p => p.anio === anio)) || null;
+  if (!fila) return { necesitaAnio: true, codia, version, alternativas, precios, mensaje: anio ? `No hay precio ${anio} para esta versión` : 'Indicá el año' };
+  return { codia, anio: fila.anio, version, alternativas, gastoConsulta, precios, cotizacion: cotizar(fila.precio, km) };
+}));
+
+app.use(express.static(path.join(__dirname, 'public')));
+app.listen(PORT, () => console.log(`Cotizador Tutu escuchando en :${PORT}`));
