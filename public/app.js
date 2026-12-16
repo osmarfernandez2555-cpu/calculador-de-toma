@@ -29,6 +29,8 @@ const st = {
   set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} }
 };
 let TOKEN = st.get('cot-token', '');
+const PRM = new URLSearchParams(location.search);
+const DESDE_PERITAJE = PRM.get('desde') === 'peritaje';
 async function api(url, opts = {}) {
   try {
     const r = await fetch(url, { ...opts, headers: { 'Content-Type': 'application/json', 'x-api-key': TOKEN, ...(opts.headers || {}) } });
@@ -173,7 +175,7 @@ function pintarTicket() {
       <tr class="tot"><td>Oferta de toma</td><td class="num">${fmt(c.of)}</td></tr>
     </tbody></table>
     ${km ? '' : '<p class="empty">Cargá los kilómetros para aplicar la depreciación.</p>'}
-    <div class="act"><button class="go" id="sv" type="button">Guardar</button><button class="gh" id="cp" type="button">Copiar resumen</button></div>
+    <div class="act"><button class="go" id="sv" type="button">Guardar</button><button class="${DESDE_PERITAJE ? 'go' : 'gh'}" id="cp" type="button">${DESDE_PERITAJE ? 'Copiar para el peritaje' : 'Copiar resumen'}</button></div>
     <div class="msg" id="m2" style="color:#3d7a12"></div>`;
   reglas();
 }
@@ -209,12 +211,21 @@ $('cuerpo').addEventListener('click', async e => {
     hist = hist.slice(0, 100); st.set('cot-hist', hist); pintarHist(); $('m2').textContent = 'Guardado en el historial.';
   }
   if (e.target.id === 'cp') {
-    try { await navigator.clipboard.writeText(resumen()); $('m2').textContent = 'Resumen copiado. Pegalo en WhatsApp.'; }
+    try { await navigator.clipboard.writeText(resumen()); $('m2').textContent = DESDE_PERITAJE ? 'Copiado. Volvé a Peritajes y pegalo en "Pegá el resumen del cotizador".' : 'Resumen copiado. Pegalo en WhatsApp.'; }
     catch (err) { $('m2').textContent = 'No se pudo copiar.'; }
   }
 });
 $('hi').addEventListener('click', e => { const b = e.target.closest('button[data-i]'); if (!b) return; hist.splice(+b.dataset.i, 1); st.set('cot-hist', hist); pintarHist(); });
 
-$('tf').addEventListener('submit', e => { e.preventDefault(); TOKEN = $('tok').value.trim(); st.set('cot-token', TOKEN); $('tokbox').hidden = true; verEstado(); });
+$('tf').addEventListener('submit', e => { e.preventDefault(); TOKEN = $('tok').value.trim(); st.set('cot-token', TOKEN); $('tokbox').hidden = true; verEstado(); if ($('q').value.trim()) buscar(0); });
 reglas(); pintarHist(); $('q').focus(); verEstado();
+
+// ===== conexión con Peritajes by Abel Fernández =====
+// La app de peritajes abre: ?q=Peugeot 208 Allure 2017&km=85000&desde=peritaje
+if (PRM.get('q')) {
+  $('q').value = PRM.get('q');
+  const k = num(PRM.get('km') || '');
+  if (k) $('km').value = k.toLocaleString('es-AR');
+  buscar(0);
+}
 }
