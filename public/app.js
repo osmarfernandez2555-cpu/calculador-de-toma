@@ -91,7 +91,7 @@ function render() {
     ${hay ? `<div class="big num">${fmt(c.of)}</div><p class="sujeto">Precio sujeto a peritaje</p>` : `<p class="empty">${r.infoauto.buscando ? 'Buscando InfoAuto…' : 'Falta el precio de InfoAuto o los avisos de Mercado Libre para recomendar un precio.'}</p>`}
     ${isFinite(c.mercado) || r.infoauto.buscando ? '' : `<div class="falta"><b>Falta el precio de mercado.</b> ${hay ? 'Por ahora el recomendado sale solo de InfoAuto.' : ''}<a class="go" id="l-falta" target="_blank" rel="noopener" href="${esc($('l-ml').href)}">${esc($('l-ml').textContent)}</a><span class="small">${$('con-boton').hidden ? 'Copiá la página y pegala en «Traé el precio de mercado».' : 'Ahí tocá «Traer a TUTU» y vuelve con el precio.'}</span></div>`}
     <table><tbody>
-      ${fila('Valor de InfoAuto', '', c.ia > 0 ? fmt(c.ia) : 'Sin dato', 'toma')}
+      ${fila('Valor de InfoAuto', c.ia > 0 || r.infoauto.buscando ? '' : 'Sin este dato no se aplica el tope de InfoAuto −25%', c.ia > 0 ? fmt(c.ia) : 'Sin dato', 'toma')}
       ${fila('Precio de mercado (Mercado Libre)', isFinite(c.mercado) ? `Tercio más barato de ${c.ok.length} avisos ${c.anios.length > 1 ? `de ${c.anios[0]} a ${c.anios.at(-1)}` : `de ${c.anios[0]}`}, sin el más barato ni el más caro${ft ? '. Solo ' + esc(ft) : ''}` : c.ok.length ? `Avisos parecidos: ${c.ok.length}. Hacen falta ${MINIMO}` : 'Faltan los avisos', isFinite(c.mercado) ? fmt(c.mercado) : 'Falta', 'toma')}
       ${hay ? fila('Valor de toma del mercado', deToma(c), fmt(c.base), 'toma')
         + fila('Arreglos que vio el perito', '', resta(c.rep))
