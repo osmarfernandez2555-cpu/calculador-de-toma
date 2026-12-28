@@ -32,21 +32,21 @@ Son otras: las usa Peritajes, y no cambian lo que muestra esta pantalla. Están 
 3. En Variables agregá:
    - `NEXO_EMAIL`: el correo del usuario de Nexo
    - `NEXO_PASSWORD`: su contraseña
-   - `APP_TOKEN`: una clave cualquiera para que solo entren los de Tutu (opcional, recomendado)
+   - `APP_TOKEN`: la clave con la que Peritajes le pide precios (allá se llama `COTIZADOR_TOKEN`: si se cambia una, cambiar la otra)
 4. Settings → Networking → Generate Domain.
-5. Abrí el dominio. Si pusiste `APP_TOKEN`, la página te pide esa clave una vez.
+5. Abrí el dominio. Se entra con el mail y la clave de los accesos de TUTU (`usuarios.js`).
 
 ### Errores comunes
 
 - "Faltan NEXO_EMAIL y NEXO_PASSWORD": no cargaste las variables o falta redeploy.
 - "Nexo rechazó el inicio de sesión": correo o contraseña mal escritos.
 - La sesión del navegador de Nexo se cierra sola: Nexo permite una sesión por usuario; usá un usuario de Nexo aparte para el servidor.
-- "Token inválido": la clave de la página no coincide con `APP_TOKEN`.
+- "Entrá con tu mail": no hay sesión, o la clave de `x-api-key` no coincide con `APP_TOKEN`.
 - Ver detalle en Railway → Deployments → View logs (busca líneas `[nexo]` y `[api]`).
 
 ## API (para conectar con otros proyectos)
 
-Si hay `APP_TOKEN`, mandarlo en el header `x-api-key`.
+Mandar `APP_TOKEN` en el header `x-api-key`.
 
 - `GET /api/estado`: si el servidor está conectado a Nexo.
 - `GET /api/dolar`: dólar blue, para los avisos en dólares.

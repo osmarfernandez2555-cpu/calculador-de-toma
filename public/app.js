@@ -312,13 +312,13 @@ function pintarHist() {
 // ===== InfoAuto y dólar: los trae el servidor =====
 const vacio = () => ({ comparables: [], dolar: {}, infoauto: {} });
 const autoNuevo = () => { $('rep').value = '0'; ['infoauto', 'ptutu', 'cli', 'dom'].forEach(id => $(id).value = ''); };
-let TOKEN = st.get('cot-token', '');
+try { localStorage.removeItem('cot-token'); } catch (e) {} // la clave de antes: ahora se entra con el mail
 const PRM = new URLSearchParams(location.search), DESDE_PERITAJE = PRM.get('desde') === 'peritaje';
 async function api(url, opts = {}) {
   try {
-    const r = await fetch(url, { ...opts, headers: { 'Content-Type': 'application/json', 'x-api-key': TOKEN, ...(opts.headers || {}) } });
+    const r = await fetch(url, { ...opts, headers: { 'Content-Type': 'application/json', ...(opts.headers || {}) } });
     const j = await r.json();
-    if (j.necesitaToken) { $('tokbox').hidden = false; $('tok').focus(); return { error: 'Ingresá la clave de acceso del cotizador.' }; }
+    if (j.necesitaToken) { location.href = '/entrar?ir=' + encodeURIComponent(location.pathname + location.search); return { error: 'Entrá con tu mail.' }; }
     if (!j.ok) return { error: j.error || 'Error del servidor', status: r.status };
     return j;
   } catch (e) { return { error: 'No hay conexión con el servidor' }; }
@@ -468,7 +468,6 @@ function start() {
   if (state.r?.infoauto.buscando) state.r.infoauto = {};
   render(); pintarHist();
 }
-$('tf').addEventListener('submit', e => { e.preventDefault(); TOKEN = $('tok').value.trim(); st.set('cot-token', TOKEN); $('tokbox').hidden = true; verEstado(); if ($('auto').value.trim() && !state.r?.infoauto.valor) $('f').requestSubmit(); });
 start(); verEstado();
 
 // ===== conexión con Peritajes =====

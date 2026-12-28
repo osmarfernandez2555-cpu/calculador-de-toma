@@ -7,7 +7,7 @@ const NEXO = 'https://nexo.infoauto.com.ar';
 const PORT = process.env.PORT || 3000;
 const EMAIL = process.env.NEXO_EMAIL;
 const PASSWORD = process.env.NEXO_PASSWORD;
-const APP_TOKEN = process.env.APP_TOKEN || ''; // si se define, la API pide este token
+const APP_TOKEN = process.env.APP_TOKEN || ''; // clave de servidor a servidor: la usa Peritajes (allá es COTIZADOR_TOKEN). Las personas entran con su mail.
 
 // ===================== Reglas de toma de Tutu =====================
 const REGLAS = {
@@ -223,12 +223,19 @@ async function consultarPrecios(codia) {
 const app = express();
 app.use(express.json());
 
+// Las personas entran con el mail de los accesos; Peritajes, con APP_TOKEN.
+const ingreso = require('./usuarios.js')({ app, web: 'toma' });
 function auth(req, res, next) {
-  if (!APP_TOKEN) return next();
-  const t = req.get('x-api-key') || req.query.token;
-  if (t === APP_TOKEN) return next();
-  res.status(401).json({ ok: false, error: 'Token inválido', necesitaToken: true });
+  if (req.persona) return next();
+  if (APP_TOKEN && (req.get('x-api-key') || req.query.token) === APP_TOKEN) return next();
+  res.status(401).json({ ok: false, error: 'Entrá con tu mail', necesitaToken: true });
 }
+app.get('/api/yo', (req, res) => res.json({ ok: true, nombre: req.persona ? req.persona.nombre : null }));
+app.get(['/', '/index.html'], (req, res, next) => {
+  res.set('cache-control', 'no-store');
+  ingreso.persona(req).then(p => (p ? next() : res.redirect('/entrar?ir=' + encodeURIComponent(req.originalUrl))),
+    () => res.status(503).type('text').send('No se pudo comprobar tu usuario. Probá de nuevo en un minuto.'));
+});
 const h = fn => async (req, res) => {
   try { res.json({ ok: true, ...(await fn(req)) }); }
   catch (e) { console.error('[api]', e.message); res.status(e.status || 500).json({ ok: false, error: e.message }); }
@@ -260,7 +267,11 @@ app.get('/api/buscar', auth, h(async req => buscarVersiones(req.query.q || '', N
 app.get('/api/precios/:codia', auth, h(async req => ({ codia: req.params.codia, precios: await preciosConsultados(req.params.codia) })));
 
 // POST /api/consultar/:codia   (gasta 1 consulta si la versión es nueva)
-app.post('/api/consultar/:codia', auth, h(async req => ({ codia: req.params.codia, ...(await consultarPrecios(req.params.codia)) })));
+app.post('/api/consultar/:codia', auth, h(async req => {
+  const r = await consultarPrecios(req.params.codia);
+  if (r.gastoConsulta) console.log('[consulta]', req.params.codia, 'la pidió', req.persona ? req.persona.usuario : 'otro sistema');
+  return { codia: req.params.codia, ...r };
+}));
 
 // POST /api/cotizar  { codia, anio, km, gastarConsulta? }
 //   o bien           { q: "208 allure 2017", km, gastarConsulta? }  (usa la primera versión que coincide)
