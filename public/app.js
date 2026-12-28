@@ -64,6 +64,8 @@ function calcular() {
 }
 
 // ===== pintar =====
+// De dónde sale el precio de toma: el menor entre el mercado con su descuento e InfoAuto con el suyo.
+const deToma = c => c.tope || !isFinite(c.mercado) ? `InfoAuto −${AGENCIA.min}%` : `mercado −${c.rp.p}%`;
 function reglas(c) {
   $('rp').innerHTML = PREC.map(r => `<tr${c && c.rp === r ? ' class="hot"' : ''}><td>${r.t}</td><td class="num">−${r.p}%</td></tr>`).join('');
 }
@@ -93,10 +95,8 @@ function render() {
       <div class="lg"><span><b class="b1"></b>Precio Tutu</span><span><b class="b2"></b>Descuentos</span><span><b class="b3"></b>Gastos y arreglos</span></div>
       ${iaTxt}
       <table><tbody>
-        ${isFinite(c.mercado) ? `<tr><td>Valor de mercado (${c.tercio.length} avisos del tercio más barato, de ${c.ok.length} parecidos)</td><td class="num">${fmt(c.mercado)}</td></tr>
-        <tr><td>Descuento por precio (${c.rp.p}%)</td><td class="num">− ${fmt(c.dP)}</td></tr>` : `<tr><td>Sin publicaciones: se usa InfoAuto</td><td class="num">${fmt(c.ia)}</td></tr>`}
-        ${c.tope || !isFinite(c.mercado) ? `<tr><td>Tope: lo que pagaría una agencia común (InfoAuto −${AGENCIA.min}%)</td><td class="num">− ${fmt((isFinite(c.porMercado) ? c.porMercado : c.ia) - c.ag.hi)}</td></tr>` : ''}
-        <tr><td><b>Valor de toma del mercado</b></td><td class="num"><b>${fmt(c.base)}</b></td></tr>
+        ${isFinite(c.mercado) ? `<tr><td>Valor de mercado (${c.tercio.length} avisos del tercio más barato, de ${c.ok.length} parecidos)</td><td class="num">${fmt(c.mercado)}</td></tr>` : `<tr><td>InfoAuto (sin publicaciones suficientes)</td><td class="num">${fmt(c.ia)}</td></tr>`}
+        <tr><td><b>Precio de toma (${deToma(c)})</b></td><td class="num"><b>${fmt(c.base)}</b></td></tr>
         <tr><td>Arreglos que vio el perito</td><td class="num">${c.rep ? '− ' + fmt(c.rep) : '$ 0'}</td></tr>
         <tr><td>Pulido, abrillantado y limpieza de interior</td><td class="num">− ${fmt(c.pul)}</td></tr>
         <tr><td>Posición venta (08, firmas, verificación, gestor)</td><td class="num">− ${fmt(c.pos)}</td></tr>
@@ -116,7 +116,7 @@ function render() {
   }
   if (c.ag) {
     pq.push(`<b class="hl">InfoAuto: ${esc(fmt(c.ia))}.</b> Una agencia común lo tomaría entre ${esc(fmt(c.ag.lo))} y ${esc(fmt(c.ag.hi))} (${AGENCIA.min} a ${AGENCIA.max}% menos).`);
-    if (c.tope) pq.push(`<b class="hl">Lo bajo a ${esc(fmt(c.ag.hi))}</b> porque por mercado daba ${esc(fmt(c.porMercado))}, más de lo que paga una agencia común. Nunca tomamos por encima de eso.`);
+    if (c.tope) pq.push(`<b class="hl">Precio de toma: ${esc(fmt(c.ag.hi))},</b> porque por mercado daba ${esc(fmt(c.porMercado))}, más de lo que paga una agencia común. Nunca tomamos por encima de eso.`);
     else if (!isFinite(c.mercado)) pq.push('<b class="hl">No hay publicaciones suficientes,</b> así que parto de lo que paga una agencia común.');
   } else pq.push('<b class="hl">Sin precio InfoAuto:</b> no está cargado, así que no pude controlar que el precio no supere lo que paga una agencia común. Si lo tenés de Nexo, cargalo en «Cambiar un gasto o el precio».');
   if (c.rep) pq.push(`<b class="hl">Le resto ${esc(fmt(c.rep))} de arreglos</b> que vio el perito.`);
@@ -152,9 +152,8 @@ function render() {
   resumen = isFinite(c.of)
     ? [`CUENTA INTERNA TUTU`, `${titulo} · ${kmf(num(q.km))}`,
        isFinite(c.mercado) ? `Valor de mercado (tercio más barato de ${c.ok.length} publicaciones): ${fmt(c.mercado)}` : '',
-       isFinite(c.mercado) ? `Descuento por precio (${c.rp.p}%): −${fmt(c.dP)}` : '',
-       c.ag ? `InfoAuto: ${fmt(c.ia)} · Agencia común: ${fmt(c.ag.lo)} a ${fmt(c.ag.hi)}` : '',
-       `Valor de toma del mercado: ${fmt(c.base)}`,
+       c.ag ? `InfoAuto: ${fmt(c.ia)}` : '',
+       `Precio de toma (${deToma(c)}): ${fmt(c.base)}`,
        c.rep ? `Arreglos: −${fmt(c.rep)}` : '',
        `Pulido y limpieza: −${fmt(c.pul)}`, `Posición venta: −${fmt(c.pos)}`,
        c.manual ? `Calculado: ${fmt(c.calc)}` : '',
@@ -172,7 +171,7 @@ const LEGAL = [
   'Valor de mercado: promedio de precios publicados de autos parecidos en año y kilómetros. No son precios de cierre.'
 ];
 function datosInforme(c, titulo, q) {
-  const filas = [['Valor de toma del mercado', fmt(c.base)]];
+  const filas = [['Precio de toma', fmt(c.base)]];
   if (c.rep) filas.push(['Arreglos detectados en el auto', '- ' + fmt(c.rep)]);
   filas.push(['Pulido, abrillantado y limpieza de interior', '- ' + fmt(c.pul)]);
   filas.push(['Posición venta: formulario 08, firmas, verificación policial y honorarios del gestor', '- ' + fmt(c.pos)]);
@@ -180,7 +179,7 @@ function datosInforme(c, titulo, q) {
   if (Math.round(dif)) filas.push([dif > 0 ? 'Mejora de Tutu' : 'Ajuste', (dif > 0 ? '+ ' : '- ') + fmt(Math.abs(dif))]);
   return {
     titulo, sub: [kmf(num(q.km)), $('dom').value.trim().toUpperCase() && 'Dominio ' + $('dom').value.trim().toUpperCase(), $('cli').value.trim(), new Date().toLocaleDateString('es-AR')].filter(Boolean).join(' · '),
-    v3: [['InfoAuto', c.ia > 0 ? fmt(c.ia) : 'Sin dato'], ['Valor de mercado', isFinite(c.mercado) ? fmt(c.mercado) : 'Sin dato'], ['Valor de toma', fmt(c.base)]],
+    v3: [['InfoAuto', c.ia > 0 ? fmt(c.ia) : 'Sin dato'], ['Valor de mercado', isFinite(c.mercado) ? fmt(c.mercado) : 'Sin dato'], ['Precio de toma', fmt(c.base)]],
     filas, total: fmt(c.of)
   };
 }
