@@ -1,15 +1,21 @@
 # Cotizador Tutu · InfoAuto
 
-App web de Tutu Automotores. El vendedor escribe el auto, el año y los km; la app trae el precio de InfoAuto Nexo, calcula el valor de mercado con los avisos que se pegan de Mercado Libre o Marketplace, y arma el precio Tutu y el informe para el cliente (PDF o WhatsApp).
+App web de Tutu Automotores. El vendedor escribe el auto, el año y los km; la app trae el precio de InfoAuto Nexo, calcula el valor de Mercado Libre con los avisos que se pegan, recomienda a cuánto tomarlo y arma el informe para el cliente (PDF o WhatsApp). Aparte muestra recall, fallas conocidas, mantenimiento y argumentos para el vendedor.
 
 ## Reglas de toma de la pantalla
 
 Están en `public/app.js`, arriba de todo.
 
-- Valor de mercado: avisos de ± 1 año y ± 20.000 km, sin los 2 más caros ni los 2 más baratos; promedio del tercio más barato de lo que queda. Hacen falta 5 o más.
+- Valor de Mercado Libre: avisos del mismo año y ± 20.000 km (si hay menos de 5, ± 1 año), sin el más barato ni el más caro; promedio del tercio más barato de lo que queda. Hacen falta 5 o más.
 - Descuento por precio: 25% hasta $15.000.000, 20% hasta $50.000.000 y 15% más arriba.
-- Precio de toma: nunca supera InfoAuto −25%. Sin avisos suficientes, se usa ese precio.
+- Valor de toma: nunca supera InfoAuto −25%. Sin avisos suficientes, se usa ese precio.
 - Se restan los arreglos y, como mínimo, $300.000 de pulido y limpieza y $300.000 de posición venta.
+
+Mercado Libre rechaza las lecturas desde el servidor, tanto la página como su API (403, probado el 28/12/2026). Por eso la búsqueda se abre ya filtrada y la página se pega. De un link pegado se usa lo que dice la dirección, sin leer la página.
+
+## Ayuda para el vendedor
+
+`POST /api/consejos` se la pide al panel (tutu-appshet, `consejos.js`) con la llave de la persona. El panel usa la IA de Cierre de ventas con búsqueda en internet. Solo anda para quien entró con su mail, llega después del precio y, si falla, el precio sale igual.
 
 ## Reglas de `/api/cotizar`
 

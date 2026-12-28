@@ -35,16 +35,6 @@ input::placeholder{color:#5f7690}
 .big{font-size:clamp(40px,6.4vw,62px);font-weight:700;color:var(--az2);line-height:1.05;margin:10px 0 4px;overflow-wrap:anywhere}
 .dto{font-weight:700;color:#4c5d72;margin:0 0 12px}
 .sujeto{display:inline-block;margin:2px 0 8px;padding:4px 12px;border-radius:20px;background:#fff6e5;color:#7a4a00;font-weight:700;font-size:14px}
-.ia{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:10px;margin:4px 0 12px}
-.ia div{background:#eef3f8;border-radius:12px;padding:10px 12px}
-.ia span{display:block;font-size:12px;font-weight:700;color:#4c5d72}
-.ia b{font-size:16px;color:#0F1B2A;white-space:normal;overflow-wrap:anywhere}
-@media(max-width:420px){.ia{grid-template-columns:minmax(0,1fr)}}
-.bar{display:flex;height:16px;border-radius:8px;overflow:hidden;background:#e7edf3}
-.bar i{display:block;height:100%}
-.b1{background:var(--vd)}.b2{background:var(--az)}.b3{background:#f2a33a}
-.lg{display:flex;gap:14px;flex-wrap:wrap;font-size:13px;color:#4c5d72;margin:8px 0 10px}
-.lg b{display:inline-block;width:12px;height:12px;border-radius:3px;margin-right:5px;vertical-align:-1px}
 table{width:100%;border-collapse:collapse;font-size:15px}
 td,th{padding:9px 4px;border-bottom:1px solid #e1e7ee;text-align:left;vertical-align:top}
 th{font-size:13px;color:var(--mut);font-weight:700}
@@ -105,10 +95,22 @@ ol.pasos{padding-left:22px;margin:12px 0}ol.pasos li{margin:10px 0}
 .legal{background:#fff6e5;color:#7a4a00;border-radius:12px;padding:12px 16px;margin:14px 0 0;font-size:15px}
 .legal p{margin:6px 0}
 .ticket input[type=text]{background:#f3f6fa;color:#0F1B2A;border-color:#d6dee8}
-#aj{border-top:1px solid #e1e7ee;margin-top:6px}
-#aj summary{min-height:44px;display:flex;align-items:center;cursor:pointer;font-weight:700;color:var(--az2)}
-#aj summary::before{content:"+";margin-right:8px;font-size:20px}#aj[open] summary::before{content:"−"}
+#aj,.mas{border-top:1px solid #e1e7ee;margin-top:6px}
+#aj summary,.mas summary{min-height:44px;display:flex;align-items:center;cursor:pointer;font-weight:700;color:var(--az2)}
+#aj summary::before,.mas summary::before{content:"+";margin-right:8px;font-size:20px}#aj[open] summary::before,.mas[open] summary::before{content:"−"}
 .ticket label,.ticket .small{color:#4c5d72}
 .ticket input::placeholder{color:#5d6f84}
 .ticket .msg{color:#3d7a12}
 td input[type=text]{min-height:40px;font-size:16px;padding:4px 8px;width:96px;text-align:right}
+
+.sub{display:block;font-size:13px;color:#4c5d72;font-weight:400}
+.ticket table{font-size:16px;margin-top:6px}
+.ticket td.num{font-weight:500}
+tr.toma td{font-weight:700}
+.mas ul{padding-left:20px;margin:6px 0}.mas li{margin:6px 0;font-size:15px}
+#s-traer{margin-top:18px}
+.cols{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:4px 32px}
+.cols h3{color:var(--vd);margin-top:14px}
+.cols a{color:#cfe3f7}
+/* En el celular, el precio va antes que la versión y los avisos */
+@media(max-width:880px){.grid{display:flex;flex-direction:column;align-items:stretch;gap:0}.grid>div:first-child{display:contents}#ticket{order:1;margin-top:18px}#c-ia,#s-traer{order:2}}
