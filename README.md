@@ -7,6 +7,7 @@ App web de Tutu Automotores. El vendedor escribe el auto, el año y los km; la a
 Están en `public/app.js`, arriba de todo.
 
 - Valor de Mercado Libre: avisos del mismo año y ± 20.000 km (si hay menos de 5, ± 1 año), sin el más barato ni el más caro; promedio del tercio más barato de lo que queda. Hacen falta 5 o más.
+- Filtros (`public/filtros.js`): caja, tracción, puertas, cabina y motor salen de la versión de InfoAuto elegida. La búsqueda se abre con los de caja, tracción y puertas; al volver se descarta el aviso que los contradice o que no dice la caja o la tracción. Si faltan avisos, el botón amplía: ± 1 año y después sin puertas ni tracción. La caja no se saca nunca.
 - Descuento por precio: 25% hasta $15.000.000, 20% hasta $50.000.000 y 15% más arriba.
 - Valor de toma: nunca supera InfoAuto −25%. Sin avisos suficientes, se usa ese precio.
 - Se restan los arreglos y, como mínimo, $300.000 de pulido y limpieza y $300.000 de posición venta.

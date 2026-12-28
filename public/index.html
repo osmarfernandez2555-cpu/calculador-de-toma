@@ -35,7 +35,7 @@
     <div class="card" id="s-traer" hidden>
       <h2 id="h-ml">Traé el valor de Mercado Libre</h2>
       <ol class="pasos">
-        <li>Abrí la búsqueda, ya filtrada por versión, año y km:
+        <li>Abrí la búsqueda, ya filtrada por año, km y versión<span id="f-txt"></span>:
           <div class="act" style="margin-top:8px"><a class="gh off" id="l-ml" target="_blank" rel="noopener">Abrir Mercado Libre</a></div></li>
         <li id="con-boton" hidden>En esa página, tocá <b class="hl">Traer a TUTU</b> en la barra de favoritos. Volvés acá con los avisos cargados.</li>
         <li id="sin-boton">Seleccioná todo (Ctrl + A), copiá (Ctrl + C) y pegalo acá abajo (Ctrl + V).</li>
@@ -70,6 +70,8 @@
         <div><label for="ptutu">Otro precio Tutu ($)</label><input type="text" id="ptutu" inputmode="numeric" placeholder="Usa el calculado"></div>
         <div><label for="dolar">Dólar para avisos en US$</label><input type="text" id="dolar" inputmode="numeric" placeholder="Lo busca solo"></div>
         <div id="d-ia"><label for="infoauto">Precio InfoAuto ($)</label><input type="text" id="infoauto" inputmode="numeric" placeholder="No lo encontré"></div>
+        <div><label for="f-caja">Caja</label><select id="f-caja"><option value="">Según la versión</option><option>manual</option><option>automática</option></select></div>
+        <div><label for="f-trac">Tracción</label><select id="f-trac"><option value="">Según la versión</option><option>4x2</option><option>4x4</option></select></div>
       </div>
       <p class="small" id="aviso-p"></p>
       <p class="small">Pulido y posición venta: mínimo $ 300.000 cada uno.</p>
@@ -107,7 +109,7 @@
   <details class="card" id="det">
     <summary>Avisos de Mercado Libre usados</summary>
     <div class="strip" id="strip"></div>
-    <div class="leg"><span><i style="background:var(--vd)"></i>Tercio más bajo</span><span><i style="background:var(--az)"></i>Resto de los avisos</span><span><i style="border:2px solid #5f7690"></i>Fuera: extremos, otro año u otro km</span></div>
+    <div class="leg"><span><i style="background:var(--vd)"></i>Tercio más bajo</span><span><i style="background:var(--az)"></i>Resto de los avisos</span><span><i style="border:2px solid #5f7690"></i>Fuera: extremos, otro año, km, caja o tracción</span></div>
     <p class="small" id="calc"></p>
     <p class="small">Destildá los avisos que no sirvan (otra versión, chocado, precio con anticipo) o agregá los que conozcas: el precio se recalcula solo.</p>
     <div class="scroll"><table>
@@ -127,16 +129,17 @@
 <section class="band grid">
   <details class="card">
     <summary>Reglas de Tutu</summary>
-    <h3>1. Valor de Mercado Libre</h3>
+    <h3>1. Precio de mercado (Mercado Libre)</h3>
     <ul class="small" style="font-size:15px">
       <li>Avisos de todo el país del mismo modelo, versión y año, con ± 20.000 km. Si hay menos de 5, se suma un año antes y uno después.</li>
+      <li>Solo cuentan los de la <b class="hl">misma caja, tracción, puertas, cabina y motor</b> que la versión de InfoAuto. Si InfoAuto no nombra la caja, se toma como manual. El aviso que no dice la caja o la tracción no cuenta.</li>
       <li>Se sacan <b class="hl">el más barato y el más caro</b>.</li>
-      <li>El promedio del <b class="hl">tercio más barato</b> de lo que queda es el valor de Mercado Libre.</li>
+      <li>El promedio del <b class="hl">tercio más barato</b> de lo que queda es el precio de mercado.</li>
     </ul>
     <h3>2. Descuento por precio</h3>
     <table><tbody id="rp"></tbody></table>
     <h3>3. Valor de toma del mercado</h3>
-    <p class="small" style="font-size:15px">Es el menor de dos: el valor de Mercado Libre con su descuento, o <b class="hl">InfoAuto −25 %</b>. Una agencia común toma entre 25 % y 30 % menos que InfoAuto.</p>
+    <p class="small" style="font-size:15px">Es el menor de dos: el precio de mercado con su descuento, o <b class="hl">InfoAuto −25 %</b>. Una agencia común toma entre 25 % y 30 % menos que InfoAuto.</p>
     <h3>4. Arreglos</h3>
     <p class="small" style="font-size:15px">Se resta lo que el perito vea en el auto (cargalo en «Cambiar un gasto o el precio»).</p>
     <h3>5. Gastos de toda toma</h3>
@@ -157,6 +160,7 @@
 </main>
 
 <script src="vendor/jspdf.umd.min.js"></script>
+<script src="filtros.js"></script>
 <script src="app.js"></script>
 </body>
 </html>
