@@ -243,6 +243,16 @@ app.get('/api/estado', auth, h(async () => {
 
 app.get('/api/reglas', (req, res) => res.json({ ok: true, reglas: REGLAS, nota: 'Los dos porcentajes se suman y se aplican sobre el precio de InfoAuto' }));
 
+// GET /api/dolar: dólar blue, para los avisos publicados en dólares
+const dolar = { t: 0, v: null };
+app.get('/api/dolar', auth, h(async () => {
+  if (dolar.v && Date.now() - dolar.t < 30 * 60 * 1000) return dolar.v;
+  const j = await fetch(process.env.DOLAR_URL || 'https://dolarapi.com/v1/dolares/blue', { signal: AbortSignal.timeout(10000) }).then(r => r.json()).catch(() => null);
+  if (!j || !(Number(j.venta) > 0)) throw err('No pude traer el dólar', 502);
+  dolar.t = Date.now(); dolar.v = { valor: Number(j.venta), tipo: 'blue', fuente: 'DolarApi, ' + String(j.fechaActualizacion || '').slice(0, 10).split('-').reverse().join('/') };
+  return dolar.v;
+}));
+
 // GET /api/buscar?q=208 allure 2017&pagina=0   (gratis)
 app.get('/api/buscar', auth, h(async req => buscarVersiones(req.query.q || '', Number(req.query.pagina) || 0)));
 
