@@ -252,17 +252,18 @@ function pegarLink(u) {
   $('det').open = true; render(); save();
   di('Sumé ese aviso. Mercado Libre no deja leer el precio desde el link: completá los km y el precio en la lista de avisos, más abajo.');
 }
-function pegar(texto, html) {
+// links: [[texto, dirección]] de la página, para que cada aviso de la lista abra el original.
+function pegar(texto, links) {
   const di = (t, err) => { $('m-pega').textContent = t; $('m-pega').className = 'msg' + (err ? ' err' : ''); if (!err) msg(t); };
   const auto = $('auto').value.trim(), anio = Math.round(num($('anio').value)), km = num($('km').value);
   if (!auto || !anio || !km) return di('Primero completá el auto, el año y los km de arriba.', true);
   const L = texto.replace(/[\u200b-\u200f\ufeff]/g, '').replace(/\u00a0/g, ' ').split(/\r?\n/).map(x => x.trim()).filter(Boolean);
   if (L.length === 1 && /^https?:\/\/\S+$/i.test(L[0])) return pegarLink(L[0]);
   const nue = leerML(L);
-  if (!nue.length) return di('No encontré publicaciones en lo que pegaste. Copiá la página de resultados entera, no una sola publicación.', true);
-  if (html) {
+  if (!nue.length) return di('No encontré avisos en esa página. Tiene que ser la lista de resultados de la búsqueda, no un solo aviso.', true);
+  if (links?.length) {
     const mapa = {};
-    new DOMParser().parseFromString(html, 'text/html').querySelectorAll('a[href]').forEach(a => { const k = norm(a.textContent).trim(), h = a.getAttribute('href'); if (k && /^https:/.test(h)) (mapa[k] ||= []).push(h); });
+    links.forEach(([t, h]) => { const k = norm(String(t)).trim(); if (k && /^https:/.test(h)) (mapa[k] ||= []).push(h); });
     nue.forEach(c => { c.url = mapa[norm(c.titulo)]?.shift() || ''; });
   }
   const yaMas = masAnios();
@@ -295,7 +296,8 @@ function pintarHist() {
 const vacio = () => ({ comparables: [], dolar: {}, infoauto: {}, ayuda: {} });
 const autoNuevo = () => { $('rep').value = '0'; ['infoauto', 'ptutu', 'cli', 'dom'].forEach(id => $(id).value = ''); };
 try { localStorage.removeItem('cot-token'); } catch (e) {} // la clave de antes: ahora se entra con el mail
-const PRM = new URLSearchParams(location.search), DESDE_PERITAJE = PRM.get('desde') === 'peritaje';
+const PRM = new URLSearchParams(location.search);
+let DESDE_PERITAJE = PRM.get('desde') === 'peritaje';
 async function api(url, opts = {}) {
   try {
     const r = await fetch(url, { ...opts, headers: { 'Content-Type': 'application/json', ...(opts.headers || {}) } });
@@ -391,6 +393,7 @@ async function cotizar(e) {
   busy = true; $('go').disabled = true; msg('Buscando el precio de InfoAuto…');
   try { if (mismo && state.r.infoauto.valor) render(); else await completar(); }
   finally { busy = null; $('go').disabled = false; render(); save(); }
+  if (llegada) { const l = llegada; llegada = null; return pegar(l.t, l.a); }
   const n = calcular().ok.length;
   msg(n >= MINIMO ? `Listo: ${n} avisos parecidos.` : 'Ahora traé los avisos de Mercado Libre, acá abajo.');
 }
@@ -428,9 +431,11 @@ $('a-add').addEventListener('click', () => {
 });
 $('pega').addEventListener('paste', e => {
   const t = e.clipboardData?.getData('text/plain') || ''; if (!t) return;
-  e.preventDefault(); $('pega').value = ''; pegar(t, e.clipboardData.getData('text/html'));
+  e.preventDefault(); $('pega').value = '';
+  const html = e.clipboardData.getData('text/html');
+  pegar(t, html && [...new DOMParser().parseFromString(html, 'text/html').querySelectorAll('a[href]')].map(a => [a.textContent, a.getAttribute('href')]));
 });
-$('pega').addEventListener('change', () => { const t = $('pega').value; if (t.trim()) { pegar(t, ''); $('pega').value = ''; } });
+$('pega').addEventListener('change', () => { const t = $('pega').value; if (t.trim()) { pegar(t); $('pega').value = ''; } });
 $('wa').addEventListener('click', async () => {
   const d = state.inf; if (!d) return;
   const t = ['*TUTU AUTOMOTORES*', '*Informe de toma*', d.titulo, d.sub, '', ...d.v3.map(([a, b]) => `${a}: ${b}`), '', ...d.filas.slice(1).map(([a, b]) => `${a}: ${b}`), '', `*Precio que ofrece Tutu: ${d.total}*`, '', ...LEGAL].join('\n');
@@ -488,7 +493,52 @@ function start() {
   if (state.r?.ayuda?.buscando) traerAyuda(true);
   render(); pintarHist();
 }
-start(); verEstado();
+
+// ===== botón «Traer a TUTU» =====
+// Es un favorito de Chrome: en los resultados de Mercado Libre que la persona ya abrió, lee lo que se ve en pantalla y vuelve al
+// Calculador con eso en la dirección, después del #, que no viaja al servidor. No abre ni recorre páginas por su cuenta.
+// El código queda guardado en cada Chrome: si cambia, los vendedores tienen que volver a arrastrarlo.
+const VIAJE = 'tutu-ml-auto', LLEGO = 'tutu-ml-llego', CON_BOTON = 'tutu-ml-boton';
+const BOTON = `(()=>{if(!/(^|\\.)mercadolibre\\.com\\.ar$/.test(location.hostname)){alert('Usá este botón en los resultados de Mercado Libre.');return}
+const t=document.body.innerText.slice(0,150000),a=[...document.querySelectorAll('a[href*="MLA-"]')].map(x=>[x.innerText.trim(),x.href.split(/[?#]/)[0]]).filter(x=>x[0]).slice(0,150);
+location.href='${location.origin}/#ml='+encodeURIComponent(JSON.stringify({t,a}))})()`;
+let llegada = null; // avisos que llegaron antes de cargar el auto
+function deBoton() {
+  if (!location.hash.startsWith('#ml=')) return null;
+  let l = null; try { l = JSON.parse(decodeURIComponent(location.hash.slice(4))); } catch (e) {}
+  history.replaceState(null, '', location.pathname + location.search);
+  return l && typeof l.t === 'string' ? { t: l.t, a: (Array.isArray(l.a) ? l.a : []).filter(x => Array.isArray(x) && typeof x[1] === 'string') } : null;
+}
+function recibir(l) {
+  let v = null; try { v = JSON.parse(localStorage.getItem(VIAJE)); localStorage.setItem(CON_BOTON, '1'); } catch (e) {}
+  pintarBoton();
+  if (!v?.s?.q || Date.now() - v.t > 72e5) { llegada = l; return msg('Tengo los avisos de Mercado Libre. Completá el auto, el año y los km, y tocá «Cotizar».'); }
+  FIELDS.forEach(id => { if (id in v.f && $(id)) $(id).value = v.f[id]; });
+  state = { r: { ...vacio(), ...v.s.r }, q: v.s.q }; if (v.p) DESDE_PERITAJE = true;
+  if (state.r.infoauto.buscando) state.r.infoauto = {};
+  if (state.r.ayuda?.buscando) traerAyuda(true);
+  pegar(l.t, l.a);
+  try { localStorage.setItem(LLEGO, JSON.stringify({ ...l, q: v.s.q, n: Date.now() })); localStorage.removeItem(LLEGO); } catch (e) {}
+}
+// La pestaña del Calculador que quedó abierta detrás recibe los mismos avisos.
+addEventListener('storage', e => {
+  if (e.key === CON_BOTON) pintarBoton();
+  if (e.key !== LLEGO || !e.newValue) return;
+  const l = JSON.parse(e.newValue); if (l.q?.auto === state.q?.auto && l.q?.anio === state.q?.anio && l.q?.km === state.q?.km) pegar(l.t, l.a);
+});
+function pintarBoton() {
+  let ya = false; try { ya = !!localStorage.getItem(CON_BOTON); } catch (e) {}
+  $('con-boton').hidden = !ya; $('sin-boton').hidden = ya; $('poner').open = !ya;
+}
+$('l-ml').addEventListener('click', () => { try { localStorage.setItem(VIAJE, JSON.stringify({ ...snap(), p: DESDE_PERITAJE, t: Date.now() })); } catch (e) {} });
+$('boton').href = 'javascript:' + encodeURIComponent(BOTON);
+$('boton').addEventListener('click', e => { e.preventDefault(); $('m-boton').textContent = 'No se toca: se arrastra con el mouse hasta la barra de favoritos.'; });
+$('boton-ya').addEventListener('click', () => { try { localStorage.setItem(CON_BOTON, '1'); } catch (e) {} pintarBoton(); });
+
+const traido = deBoton();
+start(); pintarBoton(); verEstado();
+if (traido) recibir(traido);
+addEventListener('hashchange', () => { const l = deBoton(); if (l) recibir(l); });
 
 // ===== conexión con Peritajes =====
 // La web de peritajes abre: ?q=Peugeot 208 Allure 2017&km=85000&desde=peritaje

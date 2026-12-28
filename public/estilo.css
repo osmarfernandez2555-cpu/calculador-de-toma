@@ -114,3 +114,6 @@ tr.toma td{font-weight:700}
 .cols a{color:#cfe3f7}
 /* En el celular, el precio va antes que la versión y los avisos */
 @media(max-width:880px){.grid{display:flex;flex-direction:column;align-items:stretch;gap:0}.grid>div:first-child{display:contents}#ticket{order:1;margin-top:18px}#c-ia,#s-traer{order:2}}
+#poner{margin:4px 0 14px}#poner summary{cursor:pointer;font-weight:700}
+#boton{cursor:grab;text-decoration:none;display:inline-flex;align-items:center}
+@media(max-width:880px){#poner,#con-boton{display:none}#sin-boton[hidden]{display:list-item}}

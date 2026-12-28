@@ -11,7 +11,7 @@ Están en `public/app.js`, arriba de todo.
 - Valor de toma: nunca supera InfoAuto −25%. Sin avisos suficientes, se usa ese precio.
 - Se restan los arreglos y, como mínimo, $300.000 de pulido y limpieza y $300.000 de posición venta.
 
-Mercado Libre rechaza las lecturas desde el servidor, tanto la página como su API (403, probado el 28/12/2026). Por eso la búsqueda se abre ya filtrada y la página se pega. De un link pegado se usa lo que dice la dirección, sin leer la página.
+Mercado Libre rechaza las lecturas desde el servidor, tanto la página como su API (403, probado el 28/12/2026). Por eso la búsqueda se abre ya filtrada y la página se pega. El botón «Traer a TUTU» es un favorito de Chrome que cada vendedor arrastra a su barra: lee la página de resultados que ya abrió y vuelve al Calculador con los avisos. Si se cambia su código (`BOTON`, en `public/app.js`), hay que volver a arrastrarlo. De un link pegado se usa lo que dice la dirección, sin leer la página.
 
 ## Ayuda para el vendedor
 
