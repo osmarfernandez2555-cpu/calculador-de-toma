@@ -37,8 +37,20 @@
       <ol class="pasos">
         <li>Abrí la búsqueda, ya filtrada por versión, año y km:
           <div class="act" style="margin-top:8px"><a class="gh off" id="l-ml" target="_blank" rel="noopener">Abrir Mercado Libre</a></div></li>
-        <li>Seleccioná todo (Ctrl + A), copiá (Ctrl + C) y pegalo acá (Ctrl + V):</li>
+        <li id="con-boton" hidden>En esa página, tocá <b class="hl">Traer a TUTU</b> en la barra de favoritos. Volvés acá con los avisos cargados.</li>
+        <li id="sin-boton">Seleccioná todo (Ctrl + A), copiá (Ctrl + C) y pegalo acá abajo (Ctrl + V).</li>
       </ol>
+      <details id="poner">
+        <summary>Poner el botón para traerlos con un clic</summary>
+        <p class="small">Se hace una sola vez, en el Chrome de la computadora.</p>
+        <ol class="pasos">
+          <li>Si no ves la barra de favoritos debajo de la dirección, apretá Ctrl + Shift + B.</li>
+          <li>Arrastrá este botón con el mouse hasta esa barra y soltalo:
+            <div class="act" style="margin-top:8px"><a class="go" id="boton">Traer a TUTU</a></div></li>
+        </ol>
+        <button class="gh" type="button" id="boton-ya">Ya lo puse</button>
+        <div class="msg" id="m-boton" aria-live="polite"></div>
+      </details>
       <label for="pega">Página o link de Mercado Libre</label>
       <textarea id="pega" placeholder="Pegá la página copiada, o el link de una búsqueda o de un aviso"></textarea>
       <div class="msg" id="m-pega" aria-live="polite"></div>
