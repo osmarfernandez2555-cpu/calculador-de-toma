@@ -23,7 +23,7 @@ const st = {
   get(k, d) { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch (e) { return d; } },
   set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} }
 };
-const FIELDS = ['auto', 'anio', 'km', 'infoauto', 'rep', 'dolar', 'pul', 'pos', 'ptutu', 'cli', 'dom'];
+const FIELDS = ['auto', 'anio', 'km', 'infoauto', 'rep', 'dolar', 'pul', 'pos', 'ptutu', 'cli', 'dom', 'f-caja', 'f-trac'];
 let state = { r: null, q: null };
 // InfoAuto carga precios nuevos el día 3 de cada mes: al empezar un período se limpian el historial y la última cotización.
 const PERIODO = (d => { d.setDate(d.getDate() - 2); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`; })(new Date());
@@ -34,12 +34,15 @@ let busy = null, resumen = '';
 function msg(t, err) { $('ms').textContent = t; $('ms').className = 'msg' + (err ? ' err' : ''); }
 
 // ===== cálculo =====
+// Caja, tracción, puertas, cabina y motor de la versión de InfoAuto elegida (filtros.js).
+const version = () => { const i = state.r?.infoauto || {}; return (i.versiones || []).find(v => v.codia === i.codia)?.nombre || ''; };
+const filtros = () => Filtros.delAuto(mismoAuto() || !$('auto').value.trim() ? state.q?.auto : $('auto').value, mismoAuto() ? version() : '', { caja: $('f-caja').value, trac: $('f-trac').value });
 function lista() {
   const r = state.r; if (!r) return [];
-  const dol = num($('dolar').value), km = num(state.q?.km), anio = num(state.q?.anio);
+  const dol = num($('dolar').value), km = num(state.q?.km), anio = num(state.q?.anio), f = Filtros.delAuto(state.q?.auto, version(), { caja: $('f-caja').value, trac: $('f-trac').value });
   const l = r.comparables.map((c, i) => {
     const ars = c.moneda === 'USD' ? (dol > 0 ? c.precio * dol : NaN) : c.precio;
-    const fuera = !c.anio ? 'falta año' : !c.km ? 'faltan km' : !c.precio ? 'falta precio' : Math.abs(c.anio - anio) > 1 ? 'otro año' : Math.abs(c.km - km) > TOL_KM ? 'km lejano' : !isFinite(ars) ? 'falta dólar' : '';
+    const fuera = !c.anio ? 'falta año' : !c.km ? 'faltan km' : !c.precio ? 'falta precio' : Math.abs(c.anio - anio) > 1 ? 'otro año' : Math.abs(c.km - km) > TOL_KM ? 'km lejano' : Filtros.motivo(f, c) || (!isFinite(ars) ? 'falta dólar' : '');
     return { ...c, i, ars, fuera };
   });
   // Con avisos suficientes del mismo año, los del año anterior y el siguiente no cuentan.
@@ -68,7 +71,7 @@ function calcular() {
 
 // ===== pintar =====
 // De dónde sale el precio de toma: el menor entre el mercado con su descuento e InfoAuto con el suyo.
-const deToma = c => c.tope || !isFinite(c.mercado) ? `InfoAuto −${AGENCIA.min}%` : `Mercado Libre −${c.rp.p}%`;
+const deToma = c => c.tope || !isFinite(c.mercado) ? `InfoAuto −${AGENCIA.min}%` : `Precio de mercado −${c.rp.p}%`;
 function reglas(c) {
   $('rp').innerHTML = PREC.map(r => `<tr${c && c.rp === r ? ' class="hot"' : ''}><td>${r.t}</td><td class="num">−${r.p}%</td></tr>`).join('');
 }
@@ -81,13 +84,15 @@ function render() {
   reglas(c);
   const titulo = `${q.auto || ''} ${q.anio || ''}`.trim();
   $('au').textContent = titulo;
+  const ft = Filtros.texto(filtros());
   const hay = isFinite(c.of), resta = n => n ? '− ' + fmt(n) : '$ 0';
   const fila = (a, sub, b, k = '') => `<tr class="${k}"><td>${a}${sub ? `<span class="sub">${sub}</span>` : ''}</td><td class="num">${b}</td></tr>`;
   $('cuerpo').innerHTML = `
     ${hay ? `<div class="big num">${fmt(c.of)}</div><p class="sujeto">Precio sujeto a peritaje</p>` : `<p class="empty">${r.infoauto.buscando ? 'Buscando InfoAuto…' : 'Falta el precio de InfoAuto o los avisos de Mercado Libre para recomendar un precio.'}</p>`}
+    ${isFinite(c.mercado) || r.infoauto.buscando ? '' : `<div class="falta"><b>Falta el precio de mercado.</b> ${hay ? 'Por ahora el recomendado sale solo de InfoAuto.' : ''}<a class="go" id="l-falta" target="_blank" rel="noopener" href="${esc($('l-ml').href)}">${esc($('l-ml').textContent)}</a><span class="small">${$('con-boton').hidden ? 'Copiá la página y pegala en «Traé el precio de mercado».' : 'Ahí tocá «Traer a TUTU» y vuelve con el precio.'}</span></div>`}
     <table><tbody>
-      ${fila('Valor de InfoAuto', '', c.ia > 0 ? fmt(c.ia) : 'Sin dato')}
-      ${fila('Valor de Mercado Libre', isFinite(c.mercado) ? `Tercio más barato de ${c.ok.length} avisos ${c.anios.length > 1 ? `de ${c.anios[0]} a ${c.anios.at(-1)}` : `de ${c.anios[0]}`}, sin el más barato ni el más caro` : c.ok.length ? `Avisos parecidos: ${c.ok.length}. Hacen falta ${MINIMO}` : 'Faltan los avisos', isFinite(c.mercado) ? fmt(c.mercado) : '—')}
+      ${fila('Valor de InfoAuto', '', c.ia > 0 ? fmt(c.ia) : 'Sin dato', 'toma')}
+      ${fila('Precio de mercado (Mercado Libre)', isFinite(c.mercado) ? `Tercio más barato de ${c.ok.length} avisos ${c.anios.length > 1 ? `de ${c.anios[0]} a ${c.anios.at(-1)}` : `de ${c.anios[0]}`}, sin el más barato ni el más caro${ft ? '. Solo ' + esc(ft) : ''}` : c.ok.length ? `Avisos parecidos: ${c.ok.length}. Hacen falta ${MINIMO}` : 'Faltan los avisos', isFinite(c.mercado) ? fmt(c.mercado) : 'Falta', 'toma')}
       ${hay ? fila('Valor de toma del mercado', deToma(c), fmt(c.base), 'toma')
         + fila('Arreglos que vio el perito', '', resta(c.rep))
         + fila('Pulido, abrillantado y limpieza de interior', '', resta(c.pul))
@@ -100,8 +105,8 @@ function render() {
   // cómo se calculó
   const pq = [];
   if (isFinite(c.mercado)) {
-    pq.push(`<b class="hl">Mercado Libre: ${esc(fmt(c.mercado))}.</b> De ${c.ok.length} avisos parecidos saqué el más barato y el más caro, y promedié el tercio más barato: ${c.tercio.length} ${c.tercio.length > 1 ? 'autos' : 'auto'}, de ${esc(fmt(c.tercio[0].ars))} a ${esc(fmt(c.tercio[c.tercio.length - 1].ars))}.`);
-    pq.push(`Mercado Libre menos ${c.rp.p}%: ${esc(fmt(c.porMercado))}.`);
+    pq.push(`<b class="hl">Precio de mercado: ${esc(fmt(c.mercado))}.</b> De ${c.ok.length} avisos parecidos${ft ? ` (${esc(ft)})` : ''} saqué el más barato y el más caro, y promedié el tercio más barato: ${c.tercio.length} ${c.tercio.length > 1 ? 'autos' : 'auto'}, de ${esc(fmt(c.tercio[0].ars))} a ${esc(fmt(c.tercio[c.tercio.length - 1].ars))}.`);
+    pq.push(`Precio de mercado menos ${c.rp.p}%: ${esc(fmt(c.porMercado))}.`);
   }
   if (c.ag) pq.push(`InfoAuto menos ${AGENCIA.min}%, lo que pagaría una agencia común: ${esc(fmt(c.ag.hi))}.`);
   if (isFinite(c.base)) pq.push(`<b class="hl">Valor de toma: ${esc(fmt(c.base))}.</b> ${c.ag && isFinite(c.mercado) ? 'Es el menor de los dos.' : `Sale solo de ${c.ag ? 'InfoAuto, porque faltan avisos' : 'Mercado Libre, porque falta InfoAuto'}.`}`);
@@ -114,7 +119,7 @@ function render() {
   const fueraTxt = Object.entries(cuenta).map(([k, v]) => `${v} por ${k}`).join(', ');
   $('calc').textContent = `De ${c.all.length} avisos quedaron ${c.ok.length} parecidos${fueraTxt ? ` (fuera: ${fueraTxt})` : ''}. ` + (c.mid.length
     ? `Saqué el más barato y el más caro; el tercio más barato de los ${c.mid.length} restantes son ${c.tercio.length}.`
-    : `Hacen falta al menos ${MINIMO} para calcular el valor de Mercado Libre.`);
+    : `Hacen falta al menos ${MINIMO} para calcular el precio de mercado.`);
   const vis = c.all.filter(x => isFinite(x.ars) && x.ars > 0);
   if (vis.length) {
     const lo = Math.min(...vis.map(x => x.ars)), hi = Math.max(...vis.map(x => x.ars)), sp = (hi - lo) || 1, p = v => 3 + (v - lo) / sp * 94;
@@ -135,7 +140,7 @@ function render() {
 
   resumen = isFinite(c.of)
     ? [`CUENTA INTERNA TUTU`, `${titulo} · ${kmf(num(q.km))}`,
-       isFinite(c.mercado) ? `Valor de Mercado Libre (tercio más barato de ${c.ok.length} avisos): ${fmt(c.mercado)}` : '',
+       isFinite(c.mercado) ? `Precio de mercado en Mercado Libre (tercio más barato de ${c.ok.length} avisos${ft ? '; ' + ft : ''}): ${fmt(c.mercado)}` : 'Precio de mercado: falta traer los avisos',
        c.ag ? `InfoAuto: ${fmt(c.ia)}` : '',
        `Valor de toma del mercado (${deToma(c)}): ${fmt(c.base)}`,
        c.rep ? `Arreglos: −${fmt(c.rep)}` : '',
@@ -152,7 +157,7 @@ function render() {
 const LEGAL = [
   'Precio sujeto a peritaje: se confirma después de revisar y probar el auto.',
   'El auto se entrega sin deuda de multas, municipalidad ni rentas. Si tiene, se cancela antes de la entrega.',
-  'Valor de Mercado Libre: promedio de precios publicados de autos parecidos en año y kilómetros. No son precios de cierre.'
+  'Precio de mercado: promedio de precios publicados de autos parecidos en año y kilómetros. No son precios de cierre.'
 ];
 function datosInforme(c, titulo, q) {
   const filas = [['Valor de toma del mercado', fmt(c.base)]];
@@ -163,7 +168,7 @@ function datosInforme(c, titulo, q) {
   if (Math.round(dif)) filas.push([dif > 0 ? 'Mejora de Tutu' : 'Ajuste', (dif > 0 ? '+ ' : '- ') + fmt(Math.abs(dif))]);
   return {
     titulo, sub: [kmf(num(q.km)), $('dom').value.trim().toUpperCase() && 'Dominio ' + $('dom').value.trim().toUpperCase(), $('cli').value.trim(), new Date().toLocaleDateString('es-AR')].filter(Boolean).join(' · '),
-    v3: [['InfoAuto', c.ia > 0 ? fmt(c.ia) : 'Sin dato'], ['Valor de Mercado Libre', isFinite(c.mercado) ? fmt(c.mercado) : 'Sin dato'], ['Valor de toma', fmt(c.base)]],
+    v3: [['InfoAuto', c.ia > 0 ? fmt(c.ia) : 'Sin dato'], ['Precio de mercado', isFinite(c.mercado) ? fmt(c.mercado) : 'Sin dato'], ['Valor de toma', fmt(c.base)]],
     filas, total: fmt(c.of)
   };
 }
@@ -202,17 +207,20 @@ async function hacerPdf() {
 // ===== links y pegado =====
 const norm = t => String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
 const mismoAuto = () => !!state.q && state.q.auto === $('auto').value.trim() && state.q.anio === Math.round(num($('anio').value));
-// Se busca el mismo año en todo el país. Si lo que se pegó no alcanza, el botón pasa a buscar también el año anterior y el siguiente.
-const masAnios = () => !!(mismoAuto() && state.r?.comparables.some(c => c.origen === 'pegada') && calcular().ok.length < MINIMO);
+// Se busca el mismo año en todo el país, con todos los filtros. Si lo que se pegó no alcanza, el botón pasa a buscar también el año
+// anterior y el siguiente, y después saca los filtros de puertas y tracción, que muchos no cargan. El de caja queda siempre.
+const claveF = f => [f.caja, f.trac, f.puertas].join('|');
+const ultimo = f => f.trac || f.puertas ? 2 : 1;
+function paso() { const p = state.r?.paso, f = filtros(); return mismoAuto() && p?.de === claveF(f) ? Math.min(p.n, ultimo(f)) : 0; }
 function links() {
-  const a = $('l-ml'), auto = $('auto').value.trim(), anio = num($('anio').value), km = num($('km').value), mas = masAnios() ? 1 : 0;
-  const ok = auto && anio > 1979 && km > 0, n = state.r ? calcular().ok.length : 0;
-  $('h-ml').textContent = n >= MINIMO ? `Mercado Libre: ${n} avisos cargados` : 'Traé el valor de Mercado Libre';
+  const a = $('l-ml'), auto = $('auto').value.trim(), anio = num($('anio').value), km = num($('km').value), n = paso(), mas = n ? 1 : 0, f = filtros(), t = Filtros.texto(f);
+  const ok = auto && anio > 1979 && km > 0, hay = state.r ? calcular().ok.length : 0;
+  $('h-ml').textContent = hay >= MINIMO ? `Mercado Libre: ${hay} avisos cargados` : 'Traé el precio de mercado';
+  $('f-txt').textContent = t ? ` (${t})` : '';
   a.classList.toggle('off', !ok); if (!ok) return a.removeAttribute('href');
-  const slug = norm(auto).replace(/[^a-z0-9.]+/g, '-').replace(/^-|-$/g, '');
   const suyo = mismoAuto() && !mas && safeUrl(state.r?.link);
   a.textContent = suyo ? 'Abrir tu link de Mercado Libre' : mas ? `Abrir Mercado Libre (${anio - 1} a ${anio + 1})` : `Abrir Mercado Libre (${anio})`;
-  a.href = suyo || `https://vehiculos.mercadolibre.com.ar/${anio - mas}-${anio + mas}/${slug}_KILOMETERS_${Math.max(km - TOL_KM, 0)}km-${km + TOL_KM}km_NoIndex_True`;
+  a.href = suyo || Filtros.direccion({ auto, anio, km, tol: TOL_KM, mas, f, ancho: n === 2 });
 }
 const entero = t => Number(String(t).replace(/\D/g, '')) || 0;
 function leerML(L) {
@@ -252,6 +260,15 @@ function pegarLink(u) {
   $('det').open = true; render(); save();
   di('Sumé ese aviso. Mercado Libre no deja leer el precio desde el link: completá los km y el precio en la lista de avisos, más abajo.');
 }
+// Destilda los avisos que no nombran las palabras de lo escrito o de la versión de InfoAuto (SRV, XLS…). Una palabra que casi ningún
+// aviso usa no sirve para comparar: se avisa. Lo que la persona tildó o destildó a mano no se toca.
+function otraVersion() {
+  const l = state.r.comparables.filter(c => c.origen === 'pegada'), tiene = (c, p) => norm(c.titulo).split(/[^a-z0-9.]+/).includes(p);
+  const pal = Filtros.sacar(state.q.auto).split(/[^a-z0-9.]+/).filter(Boolean), comun = p => l.filter(c => tiene(c, p)).length >= Math.max(1, l.length * 0.1);
+  const usa = [...new Set([...pal, ...Filtros.palabras(version())])].filter(comun);
+  l.forEach(c => { if (c.mano) return; c.off = !usa.every(p => tiene(c, p)); c.nota = c.off ? 'otra versión' : ''; });
+  return pal.filter(p => !usa.includes(p));
+}
 // links: [[texto, dirección]] de la página, para que cada aviso de la lista abra el original.
 function pegar(texto, links) {
   const di = (t, err) => { $('m-pega').textContent = t; $('m-pega').className = 'msg' + (err ? ' err' : ''); if (!err) msg(t); };
@@ -266,35 +283,35 @@ function pegar(texto, links) {
     links.forEach(([t, h]) => { const k = norm(String(t)).trim(); if (k && /^https:/.test(h)) (mapa[k] ||= []).push(h); });
     nue.forEach(c => { c.url = mapa[norm(c.titulo)]?.shift() || ''; });
   }
-  const yaMas = masAnios();
+  const pag = Filtros.dePagina(L);
   if (!state.q || state.q.auto !== auto || state.q.anio !== anio) { if (state.q) autoNuevo(); state = { r: null, q: null }; }
   state.q = { auto, anio, km };
   state.r ||= vacio();
-  const todas = state.r.comparables, clave = c => [norm(c.titulo), c.anio, c.km, c.precio, c.moneda].join('|'), vistas = new Set(todas.map(clave));
-  const pal = norm(auto).split(/[^a-z0-9.]+/).filter(Boolean), tiene = (c, p) => norm(c.titulo).split(/[^a-z0-9.]+/).includes(p);
-  const usa = pal.filter(p => nue.filter(c => tiene(c, p)).length >= Math.max(1, nue.length * 0.1)), raras = pal.filter(p => !usa.includes(p));
-  let n = 0, rep = 0, otra = 0;
+  const todas = state.r.comparables, clave = c => [norm(c.titulo), c.anio, c.km, c.precio, c.moneda].join('|'), vistas = new Map(todas.map(c => [clave(c), c]));
+  let n = 0, rep = 0;
   nue.forEach(c => {
-    if (vistas.has(clave(c))) { rep++; return; }
-    vistas.add(clave(c)); n++;
-    if (!usa.every(p => tiene(c, p))) { c.off = true; c.nota = 'otra versión'; otra++; }
-    todas.push({ ...c, origen: 'pegada' });
+    const ya = vistas.get(clave(c)); if (ya) { ya.pag = { ...ya.pag, ...pag }; rep++; return; }
+    c.pag = pag; vistas.set(clave(c), c); n++;
+    c.origen = 'pegada'; todas.push(c);
   });
+  const raras = otraVersion(), otra = todas.filter(x => x.off && x.nota === 'otra versión').length, c = calcular(), f = filtros(), antes = paso(), faltan = c.ok.length < MINIMO;
+  if (faltan) state.r.paso = { de: claveF(f), n: Math.min(antes + 1, ultimo(f)) };
+  const fuera = {}; c.all.forEach(x => { if (!x.off && x.fuera) fuera[x.fuera] = (fuera[x.fuera] || 0) + 1; });
   render(); save();
   if (!state.r.infoauto.valor && !state.r.infoauto.visto) completar();
-  di([`Avisos de Mercado Libre cargados: ${n}.`, rep ? `Repetidos que no sumé: ${rep}.` : '', otra ? `Destildados por ser de otra versión: ${otra}.` : '',
-    raras.length ? `Casi ningún aviso dice «${raras.join(' ')}»: revisá en la tabla que sean de esa versión.` : '', masAnios() && !yaMas ? 'Son pocos: abrí Mercado Libre de nuevo, ahora busca también un año antes y uno después, y pegalo.' : '', todas.some(c => c.moneda === 'USD') && !num($('dolar').value) ? 'Hay avisos en dólares: cargá el dólar en «Cambiar un gasto o el precio» para que cuenten.' : ''].filter(Boolean).join(' '));
+  di([`Avisos de Mercado Libre cargados: ${n}. Sirven ${c.ok.length}.`, Object.keys(fuera).length ? `No cuentan: ${Object.entries(fuera).map(([k, v]) => `${v} por ${k}`).join(', ')}.` : '', rep ? `Repetidos que no sumé: ${rep}.` : '', otra ? `Destildados por ser de otra versión: ${otra}.` : '',
+    raras.length ? `Casi ningún aviso dice «${raras.join(' ')}»: revisá en la tabla que sean de esa versión.` : '', !faltan ? '' : antes < ultimo(f) ? 'Son pocos: abrí Mercado Libre de nuevo con el botón, que ahora busca más amplio, y traé esa página también.' : 'Ya se buscó lo más amplio posible y no alcanza: por ahora vale InfoAuto, o sumá a mano los avisos que conozcas.', todas.some(c => c.moneda === 'USD') && !num($('dolar').value) ? 'Hay avisos en dólares: cargá el dólar en «Cambiar un gasto o el precio» para que cuenten.' : ''].filter(Boolean).join(' '));
 }
 
 function pintarHist() {
-  $('hi').innerHTML = hist.length ? hist.map((h, i) => `<li><div><b>${esc(h.auto)}</b><div class="d">${esc(h.f)} · ${esc(Number(h.km).toLocaleString('es-AR'))} km · ${h.pm > 0 ? 'Mercado Libre ' + esc(fmt(h.pm)) : 'InfoAuto ' + esc(fmt(h.pi))}</div></div>
+  $('hi').innerHTML = hist.length ? hist.map((h, i) => `<li><div><b>${esc(h.auto)}</b><div class="d">${esc(h.f)} · ${esc(Number(h.km).toLocaleString('es-AR'))} km · ${[h.pi > 0 && 'InfoAuto ' + esc(fmt(h.pi)), h.pm > 0 && 'mercado ' + esc(fmt(h.pm))].filter(Boolean).join(' · ')}</div></div>
     <div style="display:flex;gap:8px;align-items:center"><b class="num">${esc(fmt(h.of))}</b><button data-h="${i}" type="button">Borrar</button></div></li>`).join('')
     : '<li class="d">Todavía no guardaste cotizaciones.</li>';
 }
 
 // ===== InfoAuto y dólar: los trae el servidor =====
 const vacio = () => ({ comparables: [], dolar: {}, infoauto: {}, ayuda: {} });
-const autoNuevo = () => { $('rep').value = '0'; ['infoauto', 'ptutu', 'cli', 'dom'].forEach(id => $(id).value = ''); };
+const autoNuevo = () => { $('rep').value = '0'; ['infoauto', 'ptutu', 'cli', 'dom', 'f-caja', 'f-trac'].forEach(id => $(id).value = ''); };
 try { localStorage.removeItem('cot-token'); } catch (e) {} // la clave de antes: ahora se entra con el mail
 const PRM = new URLSearchParams(location.search);
 let DESDE_PERITAJE = PRM.get('desde') === 'peritaje';
@@ -338,7 +355,7 @@ async function traerInfoauto(extra = {}) {
     const j = await pedirInfoauto({ ...q, ...extra }), todas = new Map([...(antes.versiones || []), ...j.versiones].map(v => [v.codia, v]));
     r.infoauto = { ...j, versiones: [...todas.values()], visto: true };
   } catch (e) { r.infoauto = { visto: true, versiones: antes.versiones || [], error: e.message }; }
-  if (state.r === r) { if (r.infoauto.valor) $('infoauto').value = ''; render(); save(); if (!r.infoauto.consulta) traerAyuda(); }
+  if (state.r === r) { if (r.comparables.length) otraVersion(); if (r.infoauto.valor) $('infoauto').value = ''; render(); save(); if (!r.infoauto.consulta) traerAyuda(); }
 }
 // Recall, fallas conocidas, mantenimiento y argumentos: los arma la IA buscando en internet. Tarda, así que llega después del precio.
 // Se piden para la versión exacta de InfoAuto (motor y caja), así que esperan a que esté elegida.
@@ -374,12 +391,13 @@ async function completar() {
 function tarjetaInfoauto() {
   const i = state.r?.infoauto || {}, c = $('c-ia'); c.hidden = !i.visto; if (!i.visto) return;
   const actual = (i.versiones || []).find(v => v.codia === i.codia), otras = (i.versiones || []).filter(v => v.codia !== i.codia);
-  const nombre = actual ? `<b>${esc(actual.nombre)}</b>` : '';
+  const nombre = actual ? `<b>${esc(actual.nombre)}</b>` : '', f = filtros();
+  const ojo = f.choque ? `<p class="ojo">Escribiste ${esc(f.choque[0])} y esta versión es ${esc(f.choque[1])}. Elegí la correcta.</p>` : '';
   c.innerHTML = `<h2>Versión en InfoAuto</h2>` + (i.buscando ? '<p>Buscando el precio…</p>'
     : i.valor ? `<p>${nombre} ${esc(state.q.anio)}: <b class="hl num">${esc(fmt(i.valor))}</b></p>`
     : i.consulta ? `<p>${nombre}</p><p class="small">Esta versión todavía no se consultó este mes. Ver el precio gasta 1 consulta.</p><button class="go" type="button" data-gastar="${esc(i.codia)}">Ver el precio (1 consulta)</button>`
     : `<p>${nombre} ${esc(i.aviso || i.error || '')}</p>`)
-    + (otras.length && !i.buscando ? `<p class="small" style="margin-bottom:6px">¿Es otra versión?</p><div class="chips">${otras.map(v => `<button class="gh" type="button" data-codia="${esc(v.codia)}">${esc(v.nombre)}${v.desde ? ` <span class="small">${esc(v.desde)} a ${esc(v.hasta)}</span>` : ''}</button>`).join('')}</div>` : '');
+    + (i.buscando ? '' : ojo) + (otras.length && !i.buscando ? `<p class="small" style="margin-bottom:6px">¿Es otra versión?</p><div class="chips">${otras.map(v => `<button class="gh" type="button" data-codia="${esc(v.codia)}">${esc(v.nombre)}${v.desde ? ` <span class="small">${esc(v.desde)} a ${esc(v.hasta)}</span>` : ''}</button>`).join('')}</div>` : '');
 }
 async function cotizar(e) {
   e.preventDefault();
@@ -388,6 +406,7 @@ async function cotizar(e) {
   if (!auto || !anio || anio < 1980) return msg('Completá marca, modelo y versión, y el año.', true);
   if (!km) return msg('Cargá los kilómetros.', true);
   const mismo = state.r && state.q?.auto === auto && state.q?.anio === anio;
+  $('m-pega').textContent = '';
   if (!mismo) { if (state.q) autoNuevo(); state = { r: vacio(), q: null }; }
   state.q = { auto, anio, km };
   busy = true; $('go').disabled = true; msg('Buscando el precio de InfoAuto…');
@@ -395,23 +414,25 @@ async function cotizar(e) {
   finally { busy = null; $('go').disabled = false; render(); save(); }
   if (llegada) { const l = llegada; llegada = null; return pegar(l.t, l.a); }
   const n = calcular().ok.length;
-  msg(n >= MINIMO ? `Listo: ${n} avisos parecidos.` : 'Ahora traé los avisos de Mercado Libre, acá abajo.');
+  msg(n >= MINIMO ? `Listo: ${n} avisos parecidos.` : 'Ahora traé el precio de mercado, acá abajo.');
 }
 
 // ===== eventos =====
 $('f').addEventListener('submit', cotizar);
 $('c-ia').addEventListener('click', e => {
   const b = e.target.closest('button'); if (!b) return;
+  if (b.dataset.codia) $('f-caja').value = $('f-trac').value = '';
+  $('m-pega').textContent = '';
   traerInfoauto(b.dataset.gastar ? { codia: b.dataset.gastar, gastar: true } : { codia: b.dataset.codia });
 });
 document.addEventListener('input', e => {
   if (['km', 'a-km', 'a-precio', 'rep', 'dolar', 'infoauto', 'pul', 'pos', 'ptutu'].includes(e.target.id)) { const v = Number(e.target.value.replace(/\D/g, '')); e.target.value = v ? v.toLocaleString('es-AR') : ''; }
-  if (['rep', 'dolar', 'infoauto', 'pul', 'pos', 'ptutu', 'cli', 'dom'].includes(e.target.id)) render(); else links();
+  if (['rep', 'dolar', 'infoauto', 'pul', 'pos', 'ptutu', 'cli', 'dom', 'f-caja', 'f-trac'].includes(e.target.id)) render(); else links();
   save();
 });
 document.addEventListener('change', e => {
   const i = e.target.dataset?.i;
-  if (i != null) { const c = state.r.comparables[+i]; c.off = !e.target.checked; c.nota = ''; render(); save(); }
+  if (i != null) { const c = state.r.comparables[+i]; c.off = !e.target.checked; c.nota = ''; c.mano = true; render(); save(); }
   const k = e.target.dataset?.km;
   if (k != null && entero(e.target.value)) { state.r.comparables[+k].km = entero(e.target.value); render(); save(); }
   const p = e.target.dataset?.precio;
@@ -459,7 +480,7 @@ $('cuerpo').addEventListener('click', async e => {
   if (e.target.id === 'cperi') {
     // Peritajes lee este texto: necesita estas líneas tal cual (Cotización Tutu, versión, Kilometraje, Precio InfoAuto, OFERTA DE TOMA).
     const i = state.r.infoauto, v = (i.versiones || []).find(x => x.codia === i.codia), c = state.c;
-    const t = `Cotización Tutu Automotores\n${v ? v.nombre : state.q.auto} ${state.q.anio}\nKilometraje: ${Math.round(state.q.km).toLocaleString('es-AR')} km\nPrecio InfoAuto: ${fmt(c.ia)}\nOFERTA DE TOMA: ${fmt(c.of)}`;
+    const t = `Cotización Tutu Automotores\n${v ? v.nombre : state.q.auto} ${state.q.anio}\nKilometraje: ${Math.round(state.q.km).toLocaleString('es-AR')} km\nPrecio InfoAuto: ${fmt(c.ia)}${isFinite(c.mercado) ? `\nPrecio de mercado: ${fmt(c.mercado)}` : ''}\nOFERTA DE TOMA: ${fmt(c.of)}`;
     try { await navigator.clipboard.writeText(t); $('m2').textContent = 'Copiado. Volvé a Peritajes y pegalo en «Pegá el resumen del cotizador».'; }
     catch (err) { $('m2').textContent = 'No se pudo copiar.'; }
   }
@@ -528,9 +549,10 @@ addEventListener('storage', e => {
 });
 function pintarBoton() {
   let ya = false; try { ya = !!localStorage.getItem(CON_BOTON); } catch (e) {}
-  $('con-boton').hidden = !ya; $('sin-boton').hidden = ya; $('poner').open = !ya;
+  $('con-boton').hidden = !ya; $('sin-boton').hidden = ya; $('poner').open = !ya; if (state.r) render();
 }
-$('l-ml').addEventListener('click', () => { try { localStorage.setItem(VIAJE, JSON.stringify({ ...snap(), p: DESDE_PERITAJE, t: Date.now() })); } catch (e) {} });
+const viaje = () => { try { localStorage.setItem(VIAJE, JSON.stringify({ ...snap(), p: DESDE_PERITAJE, t: Date.now() })); } catch (e) {} };
+$('l-ml').addEventListener('click', viaje); $('cuerpo').addEventListener('click', e => { if (e.target.id === 'l-falta') viaje(); });
 $('boton').href = 'javascript:' + encodeURIComponent(BOTON);
 $('boton').addEventListener('click', e => { e.preventDefault(); $('m-boton').textContent = 'No se toca: se arrastra con el mouse hasta la barra de favoritos.'; });
 $('boton-ya').addEventListener('click', () => { try { localStorage.setItem(CON_BOTON, '1'); } catch (e) {} pintarBoton(); });
