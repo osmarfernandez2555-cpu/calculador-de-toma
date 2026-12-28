@@ -27,7 +27,7 @@ const FIELDS = ['auto', 'anio', 'km', 'infoauto', 'rep', 'dolar', 'pul', 'pos', 
 let state = { r: null, q: null };
 // InfoAuto carga precios nuevos el día 3 de cada mes: al empezar un período se limpian el historial y la última cotización.
 const PERIODO = (d => { d.setDate(d.getDate() - 2); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`; })(new Date());
-if (st.get('cot-periodo', null) !== PERIODO) { st.set('cot-hist', []); st.set('tutu-cot-estado', null); st.set('cot-periodo', PERIODO); }
+if (st.get('cot-periodo', null) !== PERIODO) { st.set('cot-hist', []); st.set('cot-periodo', PERIODO); }
 let hist = st.get('cot-hist', []);
 let busy = null, resumen = '';
 
@@ -459,10 +459,22 @@ $('cuerpo').addEventListener('click', async e => {
 $('hi').addEventListener('click', e => { const b = e.target.closest('button[data-h]'); if (!b) return; hist.splice(+b.dataset.h, 1); st.set('cot-hist', hist); pintarHist(); });
 
 // ===== guardar y recuperar =====
+// Al abrir, la pantalla arranca vacía. Solo si el navegador recarga esta misma pestaña (el celular lo hace al volver de
+// Mercado Libre) se recupera lo que se estaba cotizando, hasta 30 minutos después.
+const BORRADOR = 'tutu-cot-borrador';
+function borrador() {
+  try {
+    localStorage.removeItem('tutu-cot-estado');   // versión anterior: quedaba el último auto cargado
+    const d = JSON.parse(sessionStorage.getItem(BORRADOR)), nav = performance.getEntriesByType('navigation')[0]?.type;
+    if (d && Date.now() - d.t < 18e5 && (nav === 'reload' || nav === 'back_forward' || document.wasDiscarded)) return d;
+    sessionStorage.removeItem(BORRADOR);
+  } catch (e) {}
+  return {};
+}
 const snap = () => ({ f: Object.fromEntries(FIELDS.map(id => [id, $(id).value])), s: { r: state.r, q: state.q } });
-function save() { st.set('tutu-cot-estado', snap()); }
+function save() { try { sessionStorage.setItem(BORRADOR, JSON.stringify({ ...snap(), t: Date.now() })); } catch (e) {} }
 function start() {
-  const d = st.get('tutu-cot-estado', {}) || {};
+  const d = borrador();
   if (d?.f) FIELDS.forEach(id => { if (id in d.f && $(id)) { const e = $(id), v = e.value; e.value = d.f[id]; if (e.tagName === 'SELECT' && !e.value) e.value = v; } });
   if (d?.s?.r) state = { r: { ...vacio(), ...d.s.r }, q: d.s.q };
   if (state.r?.infoauto.buscando) state.r.infoauto = {};

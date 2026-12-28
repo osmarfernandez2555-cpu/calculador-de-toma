@@ -24,10 +24,10 @@
     <p class="lead">Escribí el auto, el año y los kilómetros. Trae el precio de InfoAuto y, con los avisos de autos parecidos, calcula el valor de mercado, el de toma y el informe para el cliente.</p>
     <form id="f">
       <label for="auto">Marca, modelo y versión</label>
-      <input type="text" id="auto" placeholder="Ej.: Peugeot 208 Allure 1.6" autocomplete="off">
+      <input type="text" id="auto" autocomplete="off">
       <div class="row">
-        <div><label for="anio">Año</label><input type="text" id="anio" inputmode="numeric" maxlength="4" placeholder="2017"></div>
-        <div class="unit"><label for="km">Kilometraje</label><input type="text" id="km" inputmode="numeric" placeholder="0"><span>km</span></div>
+        <div><label for="anio">Año</label><input type="text" id="anio" inputmode="numeric" maxlength="4"></div>
+        <div class="unit"><label for="km">Kilometraje</label><input type="text" id="km" inputmode="numeric"><span>km</span></div>
         <button class="go" id="go" type="submit">Cotizar</button>
       </div>
     </form>
