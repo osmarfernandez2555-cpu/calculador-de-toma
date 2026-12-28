@@ -8,7 +8,7 @@ Están en `public/app.js`, arriba de todo.
 
 - Valor de mercado: avisos de ± 1 año y ± 20.000 km, sin los 2 más caros ni los 2 más baratos; promedio del tercio más barato de lo que queda. Hacen falta 5 o más.
 - Descuento por precio: 25% hasta $15.000.000, 20% hasta $50.000.000 y 15% más arriba.
-- Tope: el valor de toma nunca supera InfoAuto −25%. Sin avisos suficientes, se usa ese tope.
+- Precio de toma: nunca supera InfoAuto −25%. Sin avisos suficientes, se usa ese precio.
 - Se restan los arreglos y, como mínimo, $300.000 de pulido y limpieza y $300.000 de posición venta.
 
 ## Reglas de `/api/cotizar`
