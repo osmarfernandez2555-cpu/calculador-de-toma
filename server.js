@@ -260,6 +260,17 @@ app.get('/api/dolar', auth, h(async () => {
   return dolar.v;
 }));
 
+// Prueba: ¿este servidor puede leer Mercado Libre? Una vez que se sepa, se reemplaza por la función definitiva.
+app.get('/api/mercado/prueba', auth, h(async () => {
+  const ver = async u => {
+    const r = await fetch(u, { headers: { accept: 'text/html,application/json', 'accept-language': 'es-AR' }, signal: AbortSignal.timeout(20000) }).catch(e => ({ falla: String(e.cause?.code || e.message) }));
+    if (r.falla) return { u, falla: r.falla };
+    const t = await r.text();
+    return { u, estado: r.status, final: r.url, largo: t.length, titulo: (t.match(/<title[^>]*>([^<]*)/) || [])[1] || '', km: (t.match(/[\d.]+ Km/gi) || []).length, inicio: t.replace(/<script[\s\S]*?<\/script>|<style[\s\S]*?<\/style>|<[^>]+>/g, ' ').replace(/\s+/g, ' ').slice(0, 300) };
+  };
+  return { r: [await ver('https://vehiculos.mercadolibre.com.ar/2016-2018/toyota-etios-xls-1.5_KILOMETERS_117000km-157000km_NoIndex_True'), await ver('https://api.mercadolibre.com/sites/MLA/search?category=MLA1744&q=toyota%20etios%20xls%201.5&limit=5')] };
+}));
+
 // GET /api/buscar?q=208 allure 2017&pagina=0   (gratis)
 app.get('/api/buscar', auth, h(async req => buscarVersiones(req.query.q || '', Number(req.query.pagina) || 0)));
 
