@@ -260,15 +260,17 @@ app.get('/api/dolar', auth, h(async () => {
   return dolar.v;
 }));
 
-// Prueba: ¿este servidor puede leer Mercado Libre? Una vez que se sepa, se reemplaza por la función definitiva.
-app.get('/api/mercado/prueba', auth, h(async () => {
-  const ver = async u => {
-    const r = await fetch(u, { headers: { accept: 'text/html,application/json', 'accept-language': 'es-AR' }, signal: AbortSignal.timeout(20000) }).catch(e => ({ falla: String(e.cause?.code || e.message) }));
-    if (r.falla) return { u, falla: r.falla };
-    const t = await r.text();
-    return { u, estado: r.status, final: r.url, largo: t.length, titulo: (t.match(/<title[^>]*>([^<]*)/) || [])[1] || '', km: (t.match(/[\d.]+ Km/gi) || []).length, inicio: t.replace(/<script[\s\S]*?<\/script>|<style[\s\S]*?<\/style>|<[^>]+>/g, ' ').replace(/\s+/g, ' ').slice(0, 300) };
-  };
-  return { r: [await ver('https://vehiculos.mercadolibre.com.ar/2016-2018/toyota-etios-xls-1.5_KILOMETERS_117000km-157000km_NoIndex_True'), await ver('https://api.mercadolibre.com/sites/MLA/search?category=MLA1744&q=toyota%20etios%20xls%201.5&limit=5')] };
+// POST /api/consejos { auto, anio, km }: recall, fallas, mantenimiento y argumentos para el vendedor.
+// Los arma la IA de TUTU a través del panel, que comprueba la llave de la persona. Los que entran con APP_TOKEN no la tienen.
+const PANEL = (process.env.PANEL_URL || 'https://tutu-appshet-production.up.railway.app').replace(/\/+$/, '');
+app.post('/api/consejos', auth, h(async req => {
+  const llave = (/(?:^|;\s*)sesion=([^;]+)/.exec(req.headers.cookie || '') || [])[1];
+  if (!llave) throw err('Entrá con tu mail para ver las recomendaciones.', 403);
+  const { auto, anio, km } = req.body || {};
+  const r = await fetch(PANEL + '/api/entrar/consejos', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ web: 'toma', llave, auto, anio, km }), signal: AbortSignal.timeout(170000) }).catch(() => null);
+  const j = r && await r.json().catch(() => null);
+  if (!r || !r.ok || !j) throw err((j && j.error) || 'No pude traer las recomendaciones.', 502);
+  return j;
 }));
 
 // GET /api/buscar?q=208 allure 2017&pagina=0   (gratis)

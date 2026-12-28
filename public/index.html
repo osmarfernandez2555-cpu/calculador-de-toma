@@ -20,7 +20,7 @@
 <main>
 <section class="band grid">
   <div>
-    <p class="lead">Escribí el auto, el año y los kilómetros. Trae el precio de InfoAuto y, con los avisos de autos parecidos, calcula el valor de mercado, el de toma y el informe para el cliente.</p>
+    <p class="lead">Escribí el auto, el año y los kilómetros, y te dice a cuánto conviene tomarlo.</p>
     <form id="f">
       <label for="auto">Marca, modelo y versión</label>
       <input type="text" id="auto" autocomplete="off">
@@ -32,16 +32,23 @@
     </form>
     <div class="msg" id="ms" aria-live="polite"></div>
     <div class="card" id="c-ia" hidden></div>
-    <div class="card" id="c-pq" style="margin-top:18px" hidden>
-      <h2>Por qué</h2>
-      <ul id="porque"></ul>
+    <div class="card" id="s-traer" hidden>
+      <h2 id="h-ml">Traé el valor de Mercado Libre</h2>
+      <ol class="pasos">
+        <li>Abrí la búsqueda, ya filtrada por versión, año y km:
+          <div class="act" style="margin-top:8px"><a class="gh off" id="l-ml" target="_blank" rel="noopener">Abrir Mercado Libre</a></div></li>
+        <li>Seleccioná todo (Ctrl + A), copiá (Ctrl + C) y pegalo acá (Ctrl + V):</li>
+      </ol>
+      <label for="pega">Página o link de Mercado Libre</label>
+      <textarea id="pega" placeholder="Pegá la página copiada, o el link de una búsqueda o de un aviso"></textarea>
+      <div class="msg" id="m-pega" aria-live="polite"></div>
     </div>
   </div>
 
   <div class="ticket" id="ticket">
-    <div class="k">Precio Tutu (cuenta interna)</div>
+    <div class="k">Tutu recomienda tomarlo en</div>
     <h2 id="au">Cargá un auto para cotizar</h2>
-    <div id="cuerpo"><p class="empty">Cuando cotices, acá aparecen InfoAuto, el valor de mercado y el precio Tutu.</p></div>
+    <div id="cuerpo"><p class="empty">Cuando cotices, acá aparece el precio recomendado y de dónde sale.</p></div>
     <details id="aj" hidden>
       <summary>Cambiar un gasto o el precio</summary>
       <div class="two">
@@ -56,22 +63,14 @@
       <p class="small">Pulido y posición venta: mínimo $ 300.000 cada uno.</p>
       <p class="small" id="dolar-f"></p>
     </details>
+    <details id="c-pq" class="mas" hidden><summary>Cómo se calculó</summary><ul id="porque"></ul></details>
   </div>
 </section>
 
-<section class="band" id="s-traer" hidden>
+<section class="band" id="s-ayuda" hidden>
   <div class="card">
-    <h2>Traé los avisos de autos parecidos</h2>
-    <ol class="pasos">
-      <li>Abrí la búsqueda, ya filtrada con el año y los km de arriba:
-        <div class="act" style="margin-top:8px"><a class="gh off" id="l-ml" target="_blank" rel="noopener">Abrir Mercado Libre</a><a class="gh off" id="l-fb" target="_blank" rel="noopener">Abrir Marketplace</a></div></li>
-      <li>En esa página, seleccioná todo (Ctrl + A) y copiá (Ctrl + C).</li>
-      <li>Volvé y pegá acá (Ctrl + V):</li>
-    </ol>
-    <label for="pega">Pegá la página de resultados</label>
-    <textarea id="pega" placeholder="Toma solo el auto, el año, los km y el precio de cada publicación"></textarea>
-    <div class="msg" id="m-pega" aria-live="polite"></div>
-    <p class="small" id="l-nota">Marketplace no muestra los km en la lista: esas publicaciones cuentan cuando les cargás los km en la tabla de abajo.</p>
+    <h2>Ayuda para el vendedor</h2>
+    <div id="ayuda" aria-live="polite"></div>
   </div>
 </section>
 
@@ -92,15 +91,15 @@
   </div>
 </section>
 
-<section class="band" id="detalle">
+<section class="band" id="detalle" hidden>
   <details class="card" id="det">
-    <summary>Publicaciones encontradas y cálculo</summary>
+    <summary>Avisos de Mercado Libre usados</summary>
     <div class="strip" id="strip"></div>
-    <div class="leg"><span><i style="background:var(--vd)"></i>Tercio más bajo</span><span><i style="background:var(--az)"></i>Resto del mercado</span><span><i style="border:2px solid #5f7690"></i>Fuera: extremos, otro año u otro km</span></div>
+    <div class="leg"><span><i style="background:var(--vd)"></i>Tercio más bajo</span><span><i style="background:var(--az)"></i>Resto de los avisos</span><span><i style="border:2px solid #5f7690"></i>Fuera: extremos, otro año u otro km</span></div>
     <p class="small" id="calc"></p>
-    <p class="small">Destildá las publicaciones que no sirvan (otra versión, chocado, precio con anticipo) o agregá las que conozcas: la oferta se recalcula sola.</p>
+    <p class="small">Destildá los avisos que no sirvan (otra versión, chocado, precio con anticipo) o agregá los que conozcas: el precio se recalcula solo.</p>
     <div class="scroll"><table>
-      <thead><tr><th></th><th>Publicación</th><th class="num">Año</th><th class="num">Km</th><th class="num">Precio</th></tr></thead>
+      <thead><tr><th></th><th>Aviso</th><th class="num">Año</th><th class="num">Km</th><th class="num">Precio</th></tr></thead>
       <tbody id="tabla"></tbody>
     </table></div>
     <div class="mini">
@@ -114,18 +113,18 @@
 </section>
 
 <section class="band grid">
-  <div class="card">
-    <h2>Reglas de Tutu</h2>
-    <h3>1. Precio de mercado</h3>
+  <details class="card">
+    <summary>Reglas de Tutu</summary>
+    <h3>1. Valor de Mercado Libre</h3>
     <ul class="small" style="font-size:15px">
-      <li>Publicaciones del mismo modelo y versión, con ± 1 año y ± 20.000 km. Primero Córdoba y, si hay menos de 10, el resto del país.</li>
-      <li>Se sacan siempre las <b class="hl">2 más caras y las 2 más baratas</b>. Hacen falta 5 publicaciones o más.</li>
-      <li>El promedio del <b class="hl">tercio más barato</b> de lo que queda es el valor de mercado.</li>
+      <li>Avisos de todo el país del mismo modelo, versión y año, con ± 20.000 km. Si hay menos de 5, se suma un año antes y uno después.</li>
+      <li>Se sacan <b class="hl">el más barato y el más caro</b>.</li>
+      <li>El promedio del <b class="hl">tercio más barato</b> de lo que queda es el valor de Mercado Libre.</li>
     </ul>
     <h3>2. Descuento por precio</h3>
     <table><tbody id="rp"></tbody></table>
-    <h3>3. Precio de toma</h3>
-    <p class="small" style="font-size:15px">Es el menor de dos: el valor de mercado con su descuento, o <b class="hl">InfoAuto −25 %</b>. Una agencia común toma entre 25 % y 30 % menos que InfoAuto.</p>
+    <h3>3. Valor de toma del mercado</h3>
+    <p class="small" style="font-size:15px">Es el menor de dos: el valor de Mercado Libre con su descuento, o <b class="hl">InfoAuto −25 %</b>. Una agencia común toma entre 25 % y 30 % menos que InfoAuto.</p>
     <h3>4. Arreglos</h3>
     <p class="small" style="font-size:15px">Se resta lo que el perito vea en el auto (cargalo en «Cambiar un gasto o el precio»).</p>
     <h3>5. Gastos de toda toma</h3>
@@ -135,7 +134,7 @@
       <li>Las deudas de multas, municipalidad y rentas las cancela el cliente antes de entregar.</li>
     </ul>
     <p class="small" style="font-size:15px"><b>El precio queda sujeto a peritaje.</b></p>
-  </div>
+  </details>
   <div class="card">
     <h2>Historial</h2>
     <p class="small">Se guarda en este navegador y se limpia el día 3 de cada mes, cuando InfoAuto carga los precios nuevos.</p>
