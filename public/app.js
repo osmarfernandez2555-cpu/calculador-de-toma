@@ -7,225 +7,475 @@ const PREC = [
   { max: 50e6, p: 20, t: 'De $15.000.000 a $50.000.000' },
   { max: Infinity, p: 15, t: 'Más de $50.000.000' }
 ];
-const KM = [
-  { max: 49999, p: 0, t: 'Menos de 50.000 km' },
-  { max: 100000, p: 1, t: '50.000 a 100.000 km' },
-  { max: 150000, p: 2, t: '100.001 a 150.000 km' },
-  { max: 240000, p: 3, t: '150.001 a 240.000 km' },
-  { max: Infinity, p: 4, t: 'Más de 240.000 km' }
-];
-function calc(pi, km) {
-  const rp = PREC.find(r => pi <= r.max), rk = KM.find(r => km <= r.max);
-  const dP = pi * rp.p / 100, dK = pi * rk.p / 100;
-  return { pi, km, rp, rk, dP, dK, of: pi - dP - dK, tot: rp.p + rk.p };
-}
+const MIN_GASTO = 300000;              // mínimo de pulido y limpieza, y mínimo de posición venta
+const TOL_ANIO = 1, TOL_KM = 20000;    // publicaciones parecidas: ± 1 año y ± 20.000 km
+const POCAS = 10;                      // con menos parecidas en Córdoba, se suma el resto del país
+const PUNTA = 2;                       // publicaciones que se sacan de cada punta
+const AGENCIA = { min: 25, max: 30 };  // una agencia común toma entre 25 % y 30 % menos que InfoAuto
 
 // ===== utilidades =====
-const fmt = n => '$ ' + Math.round(n).toLocaleString('es-AR');
-const num = s => Number(String(s).replace(/\D/g, '')) || 0;
+const num = v => { const s = String(v ?? '').trim().replace(/\$|\s|US/gi, ''); if (!s) return 0; const t = s.includes(',') ? s.replace(/\./g, '').replace(',', '.') : (/^\d{1,3}(\.\d{3})+$/.test(s) ? s.replace(/\./g, '') : s); return parseFloat(t) || 0; };
+const fmt = n => isFinite(n) ? '$ ' + Math.round(n).toLocaleString('es-AR') : '—';
+const kmf = n => Math.round(n).toLocaleString('es-AR') + ' km';
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const safeUrl = u => /^https?:\/\//i.test(String(u || '')) ? String(u) : '';
 const st = {
   get(k, d) { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch (e) { return d; } },
   set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} }
 };
+const FIELDS = ['auto', 'anio', 'km', 'infoauto', 'rep', 'dolar', 'pul', 'pos', 'ptutu', 'cli', 'dom'];
+let state = { r: null, q: null };
+// InfoAuto carga precios nuevos el día 3 de cada mes: al empezar un período se limpian el historial y la última cotización.
+const PERIODO = (d => { d.setDate(d.getDate() - 2); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`; })(new Date());
+if (st.get('cot-periodo', null) !== PERIODO) { st.set('cot-hist', []); st.set('tutu-cot-estado', null); st.set('cot-periodo', PERIODO); }
+let hist = st.get('cot-hist', []);
+let busy = null, resumen = '';
+
+function msg(t, err) { $('ms').textContent = t; $('ms').className = 'msg' + (err ? ' err' : ''); }
+
+// ===== cálculo =====
+function lista() {
+  const r = state.r; if (!r) return [];
+  const dol = num($('dolar').value), km = num(state.q?.km), anio = num(state.q?.anio), tol = TOL_KM, ta = TOL_ANIO;
+  return r.comparables.map((c, i) => {
+    const ars = c.moneda === 'USD' ? (dol > 0 ? c.precio * dol : NaN) : c.precio;
+    const fuera = !c.anio ? 'falta año' : !c.km ? 'faltan km' : Math.abs(c.anio - anio) > ta ? 'otro año' : Math.abs(c.km - km) > tol ? 'km lejano' : !isFinite(ars) ? 'falta dólar' : '';
+    return { ...c, i, ars, fuera };
+  });
+}
+function calcular() {
+  const all = lista();
+  const ok = all.filter(c => !c.off && !c.fuera && c.ars > 0).sort((a, b) => a.ars - b.ars);
+  const n = ok.length, cut = PUNTA;
+  const mid = n > cut * 2 ? ok.slice(cut, n - cut) : [], t = Math.ceil(mid.length / 3);
+  const tercio = mid.slice(0, t), extremos = mid.length ? [...ok.slice(0, cut), ...ok.slice(n - cut)] : [];
+  const mercado = tercio.length ? tercio.reduce((s, c) => s + c.ars, 0) / tercio.length : NaN;
+  const rp = isFinite(mercado) ? PREC.find(x => mercado <= x.max) : null;
+  const dP = rp ? mercado * rp.p / 100 : 0, rep = num($('rep').value);
+  const ia = num(state.r?.infoauto?.valor) || num($('infoauto').value);
+  const ag = ia > 0 ? { lo: ia * (1 - AGENCIA.max / 100), hi: ia * (1 - AGENCIA.min / 100) } : null;
+  const porMercado = isFinite(mercado) ? mercado - dP : NaN;
+  let base = porMercado, tope = false;
+  if (ag && (!isFinite(base) || base > ag.hi)) { tope = isFinite(base); base = ag.hi; }
+  const pul = Math.max(num($('pul').value), MIN_GASTO), pos = Math.max(num($('pos').value), MIN_GASTO);
+  const calc = isFinite(base) ? Math.max(base - rep - pul - pos, 0) : NaN;
+  const manual = num($('ptutu').value), of = isFinite(calc) && manual ? manual : calc;
+  return { all, ok, cut, mid, tercio, extremos, mercado, rp, dP, rep, pul, pos, ia, ag, porMercado, base, tope, calc, manual, of };
+}
+
+// ===== pintar =====
+function reglas(c) {
+  $('rp').innerHTML = PREC.map(r => `<tr${c && c.rp === r ? ' class="hot"' : ''}><td>${r.t}</td><td class="num">−${r.p}%</td></tr>`).join('');
+}
+function render() {
+  const r = state.r, q = state.q || {};
+  $('c-pq').hidden = $('aj').hidden = !r; tarjetaInfoauto(); links();
+  if (!r) { reglas(null); $('s-inf').hidden = true; return; }
+  const c = calcular();
+  $('d-ia').hidden = num(r.infoauto?.valor) > 0;
+  reglas(c);
+  const titulo = `${q.auto || ''} ${q.anio || ''}`.trim();
+  $('au').textContent = titulo;
+
+  const iaTxt = c.ag
+    ? `<div class="ia"><div><span>InfoAuto</span><b class="num">${fmt(c.ia)}</b></div><div><span>Agencia común (−${AGENCIA.min} a −${AGENCIA.max}%)</span><b class="num">${fmt(c.ag.lo)} a ${fmt(c.ag.hi)}</b></div></div>`
+    : `<div class="ia"><div><span>InfoAuto</span><b>Sin dato</b></div><div><span>Agencia común</span><b>—</b></div></div>`;
+  if (!isFinite(c.of)) {
+    $('cuerpo').innerHTML = `<p class="empty">Hay ${c.ok.length} publicaciones con año y km parecidos y hacen falta al menos 5, porque se sacan las 2 más caras y las 2 más baratas. Traelos con los links de abajo.</p>${iaTxt}`;
+  } else {
+    const ref = isFinite(c.mercado) ? c.mercado : c.ia, pct = v => Math.max(v / ref * 100, 0);
+    const desc = ref - c.base, dto = Math.round((ref - c.of) / ref * 100);
+    $('cuerpo').innerHTML = `
+      <div class="big num">${fmt(c.of)}</div>
+      <p class="sujeto">Precio sujeto a peritaje</p>
+      <p class="dto">${dto}% menos que ${isFinite(c.mercado) ? 'el mercado' : 'InfoAuto'}</p>
+      <div class="bar"><i class="b1" style="width:${pct(c.of)}%"></i><i class="b2" style="width:${pct(desc)}%"></i><i class="b3" style="width:${pct(c.rep + c.pul + c.pos)}%"></i></div>
+      <div class="lg"><span><b class="b1"></b>Precio Tutu</span><span><b class="b2"></b>Descuentos</span><span><b class="b3"></b>Gastos y arreglos</span></div>
+      ${iaTxt}
+      <table><tbody>
+        ${isFinite(c.mercado) ? `<tr><td>Valor de mercado (${c.tercio.length} avisos del tercio más barato, de ${c.ok.length} parecidos)</td><td class="num">${fmt(c.mercado)}</td></tr>
+        <tr><td>Descuento por precio (${c.rp.p}%)</td><td class="num">− ${fmt(c.dP)}</td></tr>` : `<tr><td>Sin publicaciones: se usa InfoAuto</td><td class="num">${fmt(c.ia)}</td></tr>`}
+        ${c.tope || !isFinite(c.mercado) ? `<tr><td>Tope: lo que pagaría una agencia común (InfoAuto −${AGENCIA.min}%)</td><td class="num">− ${fmt((isFinite(c.porMercado) ? c.porMercado : c.ia) - c.ag.hi)}</td></tr>` : ''}
+        <tr><td><b>Valor de toma del mercado</b></td><td class="num"><b>${fmt(c.base)}</b></td></tr>
+        <tr><td>Arreglos que vio el perito</td><td class="num">${c.rep ? '− ' + fmt(c.rep) : '$ 0'}</td></tr>
+        <tr><td>Pulido, abrillantado y limpieza de interior</td><td class="num">− ${fmt(c.pul)}</td></tr>
+        <tr><td>Posición venta (08, firmas, verificación, gestor)</td><td class="num">− ${fmt(c.pos)}</td></tr>
+        ${c.manual ? `<tr><td>Precio calculado</td><td class="num">${fmt(c.calc)}</td></tr>` : ''}
+        <tr class="tot"><td>Precio Tutu${c.manual ? ' (cargado a mano)' : ''}</td><td class="num">${fmt(c.of)}</td></tr>
+      </tbody></table>
+      ${c.ok.length < 10 ? `<p class="empty">${isFinite(c.mercado) ? `Son ${c.ok.length} publicaciones parecidas y el promedio sale de ${c.tercio.length}: con 10 o más es más firme.` : `Hay ${c.ok.length} publicaciones parecidas y hacen falta al menos 5: por ahora el número sale solo de InfoAuto.`}</p>` : ''}
+      <div class="act"><button class="go" id="sv" type="button">Guardar</button><button class="gh" id="cp" type="button">Copiar cuenta interna</button>${DESDE_PERITAJE && c.ia ? '<button class="go" id="cperi" type="button">Copiar para el peritaje</button>' : ''}</div>
+      <div class="msg" id="m2" style="color:#3d7a12"></div>`;
+  }
+
+  // por qué
+  const pq = [];
+  if (isFinite(c.mercado)) {
+    pq.push(`<b class="hl">El mercado está en ${esc(fmt(c.mercado))}.</b> De ${c.ok.length} publicaciones con año y km parecidos saqué las 2 más caras y las 2 más baratas, y promedié el tercio más barato de las ${c.mid.length} que quedan: ${c.tercio.length} ${c.tercio.length === 1 ? 'auto' : 'autos'}, de ${esc(fmt(c.tercio[0].ars))} a ${esc(fmt(c.tercio[c.tercio.length - 1].ars))}.`);
+    pq.push(`<b class="hl">Le resto ${c.rp.p}% (${esc(fmt(c.dP))})</b> porque su precio de mercado está en la franja «${esc(c.rp.t.toLowerCase())}».`);
+  }
+  if (c.ag) {
+    pq.push(`<b class="hl">InfoAuto: ${esc(fmt(c.ia))}.</b> Una agencia común lo tomaría entre ${esc(fmt(c.ag.lo))} y ${esc(fmt(c.ag.hi))} (${AGENCIA.min} a ${AGENCIA.max}% menos).`);
+    if (c.tope) pq.push(`<b class="hl">Lo bajo a ${esc(fmt(c.ag.hi))}</b> porque por mercado daba ${esc(fmt(c.porMercado))}, más de lo que paga una agencia común. Nunca tomamos por encima de eso.`);
+    else if (!isFinite(c.mercado)) pq.push('<b class="hl">No hay publicaciones suficientes,</b> así que parto de lo que paga una agencia común.');
+  } else pq.push('<b class="hl">Sin precio InfoAuto:</b> no está cargado, así que no pude controlar que el precio no supere lo que paga una agencia común. Si lo tenés de Nexo, cargalo en «Cambiar un gasto o el precio».');
+  if (c.rep) pq.push(`<b class="hl">Le resto ${esc(fmt(c.rep))} de arreglos</b> que vio el perito.`);
+  pq.push(`<b class="hl">Le resto ${esc(fmt(c.pul + c.pos))} de gastos:</b> ${esc(fmt(c.pul))} de pulido y limpieza, y ${esc(fmt(c.pos))} de posición venta.`);
+  if (!c.rep && isFinite(c.mercado)) pq.push('Si en el peritaje aparece algún arreglo, cargalo en «Cambiar un gasto o el precio» y el precio baja solo.');
+  $('porque').innerHTML = pq.map(t => `<li>${t}</li>`).join('');
+
+  // detalle
+  const tIds = new Set(c.tercio.map(x => x.i)), xIds = new Set(c.extremos.map(x => x.i));
+  const cuenta = {}; c.all.forEach(x => { const m = x.off ? (x.nota || 'destildada') : x.fuera; if (m) cuenta[m] = (cuenta[m] || 0) + 1; });
+  const fueraTxt = Object.entries(cuenta).map(([k, v]) => `${v} por ${k}`).join(', ');
+  $('calc').textContent = `De ${c.all.length} publicaciones quedaron ${c.ok.length} parecidas${fueraTxt ? ` (fuera: ${fueraTxt})` : ''}. ` + (c.mid.length
+    ? `Saqué las 2 más caras y las 2 más baratas; el tercio más barato de las ${c.mid.length} restantes son ${c.tercio.length}.`
+    : 'Hacen falta al menos 5 para calcular el valor de mercado.');
+  const vis = c.all.filter(x => isFinite(x.ars) && x.ars > 0);
+  if (vis.length) {
+    const lo = Math.min(...vis.map(x => x.ars)), hi = Math.max(...vis.map(x => x.ars)), sp = (hi - lo) || 1, p = v => 3 + (v - lo) / sp * 94;
+    const tl = c.tercio.length ? p(c.tercio[0].ars) : 0, tw = c.tercio.length ? p(c.tercio[c.tercio.length - 1].ars) - tl : 0;
+    $('strip').innerHTML = `<div class="track"></div>`
+      + (c.tercio.length ? `<div class="third" style="left:calc(${tl}% - 12px);width:calc(${tw}% + 24px)"></div>` : '')
+      + vis.map(x => `<span class="dot ${tIds.has(x.i) ? 't' : (xIds.has(x.i) || x.fuera || x.off ? 'x' : '')}" style="left:${p(x.ars)}%" title="${esc(fmt(x.ars))}"></span>`).join('')
+      + (isFinite(c.mercado) ? `<span class="mk" style="left:${p(c.mercado)}%"></span><span class="mkl" style="left:${Math.min(Math.max(p(c.mercado), 14), 86)}%">Mercado ${esc(fmt(c.mercado))}</span>` : '')
+      + `<span class="ax" style="left:0">${esc(fmt(lo))}</span><span class="ax" style="right:0">${esc(fmt(hi))}</span>`;
+  } else $('strip').innerHTML = '';
+  $('tabla').innerHTML = c.all.map(x => {
+    const u = safeUrl(x.url), tit = u ? `<a href="${esc(u)}" target="_blank" rel="noopener">${esc(x.titulo || 'Publicación')}</a>` : esc(x.titulo || 'Publicación');
+    const tag = tIds.has(x.i) ? '<span class="tag t">tercio bajo</span>' : xIds.has(x.i) ? '<span class="tag">extremo</span>' : (x.off ? x.nota : x.fuera) ? `<span class="tag">${esc(x.off ? x.nota : x.fuera)}</span>` : '';
+    const pr = x.moneda === 'USD' ? `US$ ${Math.round(x.precio).toLocaleString('es-AR')}` : fmt(x.precio);
+    return `<tr class="${x.off || x.fuera || xIds.has(x.i) ? 'out' : ''}"><td><input type="checkbox" aria-label="Usar esta publicación" data-i="${x.i}" ${x.off ? '' : 'checked'}></td><td>${tit}<br><span class="small">${esc(x.fuente || '')}</span> ${tag}</td><td class="num">${esc(x.anio || '—')}</td><td class="num">${x.km ? esc(kmf(x.km)) : `<input type="text" inputmode="numeric" placeholder="km" aria-label="Km de esta publicación" data-km="${x.i}">`}</td><td class="num">${esc(pr)}</td></tr>`;
+  }).join('');
+  $('dolar-f').textContent = r.dolar?.fuente ? `Dólar sugerido: ${r.dolar.tipo || ''} ${fmt(r.dolar.valor)} (${r.dolar.fuente}).` : '';
+
+  resumen = isFinite(c.of)
+    ? [`CUENTA INTERNA TUTU`, `${titulo} · ${kmf(num(q.km))}`,
+       isFinite(c.mercado) ? `Valor de mercado (tercio más barato de ${c.ok.length} publicaciones): ${fmt(c.mercado)}` : '',
+       isFinite(c.mercado) ? `Descuento por precio (${c.rp.p}%): −${fmt(c.dP)}` : '',
+       c.ag ? `InfoAuto: ${fmt(c.ia)} · Agencia común: ${fmt(c.ag.lo)} a ${fmt(c.ag.hi)}` : '',
+       `Valor de toma del mercado: ${fmt(c.base)}`,
+       c.rep ? `Arreglos: −${fmt(c.rep)}` : '',
+       `Pulido y limpieza: −${fmt(c.pul)}`, `Posición venta: −${fmt(c.pos)}`,
+       c.manual ? `Calculado: ${fmt(c.calc)}` : '',
+       `PRECIO TUTU: ${fmt(c.of)}`, `Sujeto a peritaje.`].filter(Boolean).join('\n')
+    : '';
+  $('aviso-p').textContent = c.manual && isFinite(c.calc) ? (c.manual > c.calc ? `Ojo: es ${fmt(c.manual - c.calc)} más que lo calculado.` : `Es ${fmt(c.calc - c.manual)} menos que lo calculado.`) : '';
+  informe(c, titulo, q);
+  state.c = c;
+}
+
+// ===== informe para el cliente =====
+const LEGAL = [
+  'Precio sujeto a peritaje: se confirma después de revisar y probar el auto.',
+  'El auto se entrega sin deuda de multas, municipalidad ni rentas. Si tiene, se cancela antes de la entrega.',
+  'Valor de mercado: promedio de precios publicados de autos parecidos en año y kilómetros. No son precios de cierre.'
+];
+function datosInforme(c, titulo, q) {
+  const filas = [['Valor de toma del mercado', fmt(c.base)]];
+  if (c.rep) filas.push(['Arreglos detectados en el auto', '- ' + fmt(c.rep)]);
+  filas.push(['Pulido, abrillantado y limpieza de interior', '- ' + fmt(c.pul)]);
+  filas.push(['Posición venta: formulario 08, firmas, verificación policial y honorarios del gestor', '- ' + fmt(c.pos)]);
+  const dif = c.of - c.calc;
+  if (Math.round(dif)) filas.push([dif > 0 ? 'Mejora de Tutu' : 'Ajuste', (dif > 0 ? '+ ' : '- ') + fmt(Math.abs(dif))]);
+  return {
+    titulo, sub: [kmf(num(q.km)), $('dom').value.trim().toUpperCase() && 'Dominio ' + $('dom').value.trim().toUpperCase(), $('cli').value.trim(), new Date().toLocaleDateString('es-AR')].filter(Boolean).join(' · '),
+    v3: [['InfoAuto', c.ia > 0 ? fmt(c.ia) : 'Sin dato'], ['Valor de mercado', isFinite(c.mercado) ? fmt(c.mercado) : 'Sin dato'], ['Valor de toma', fmt(c.base)]],
+    filas, total: fmt(c.of)
+  };
+}
+function informe(c, titulo, q) {
+  const hay = isFinite(c.of);
+  $('s-inf').hidden = !hay; state.inf = null;
+  if (!hay) return;
+  const d = state.inf = datosInforme(c, titulo, q);
+  $('i-au').textContent = d.titulo; $('i-sub').textContent = d.sub;
+  $('i-v3').innerHTML = d.v3.map(([a, b]) => `<div><span>${esc(a)}</span><b class="num">${esc(b)}</b></div>`).join('');
+  $('i-tab').innerHTML = d.filas.map(([a, b]) => `<tr><td>${esc(a)}</td><td class="num">${esc(b)}</td></tr>`).join('') + `<tr class="tot"><td>Precio que ofrece Tutu</td><td class="num">${esc(d.total)}</td></tr>`;
+  $('i-legal').innerHTML = LEGAL.map((t, i) => `<p>${i < 2 ? '<b>' + esc(t) + '</b>' : esc(t)}</p>`).join('');
+}
+async function logoData() {
+  try {
+    const b = await (await fetch('logo.png')).blob();
+    return await new Promise((ok, no) => { const f = new FileReader(); f.onload = () => ok(f.result); f.onerror = no; f.readAsDataURL(b); });
+  } catch (e) { return null; }
+}
+async function hacerPdf() {
+  const d = state.inf, doc = new window.jspdf.jsPDF({ unit: 'mm', format: 'a4' }), L = 16, W = 178, D = L + W, logo = await logoData();
+  const tx = (t, x, y, o = {}) => { doc.setFont('helvetica', o.b ? 'bold' : 'normal'); doc.setFontSize(o.s || 11); doc.setTextColor(...(o.c || [15, 27, 42])); const l = doc.splitTextToSize(t, o.w || W); doc.text(l, x, y, { align: o.a || 'left' }); return l.length * (o.s || 11) * 0.42; };
+  doc.setFillColor(47, 87, 152); doc.rect(0, 0, 210, 30, 'F');
+  if (logo) doc.addImage(logo, 'PNG', L, 7, 51, 16); else tx('TUTU AUTOMOTORES', L, 18, { b: 1, s: 16, c: [255, 255, 255] });
+  tx('Informe de toma de usado', D, 18, { b: 1, s: 13, c: [255, 255, 255], a: 'right' });
+  let y = 44; y += tx(d.titulo, L, y, { b: 1, s: 18 }) + 2; y += tx(d.sub, L, y, { s: 11, c: [75, 93, 114] }) + 6;
+  d.v3.forEach(([a, b], i) => { const x = L + i * 60.5; doc.setFillColor(238, 243, 248); doc.roundedRect(x, y, 57, 22, 3, 3, 'F'); tx(a, x + 4, y + 8, { s: 10, c: [75, 93, 114] }); tx(b, x + 4, y + 17, { b: 1, s: 14 }); });
+  y += 36;
+  d.filas.forEach(([a, b]) => { const h = tx(a, L, y, { w: 125 }); tx(b, D, y, { a: 'right' }); y += h + 2; doc.setDrawColor(225, 231, 238); doc.line(L, y, D, y); y += 7; });
+  doc.setFillColor(15, 27, 42); doc.roundedRect(L, y - 2, W, 18, 3, 3, 'F');
+  tx('Precio que ofrece Tutu', L + 6, y + 9, { b: 1, s: 13, c: [255, 255, 255] }); tx(d.total, D - 6, y + 9.5, { b: 1, s: 18, c: [255, 255, 255], a: 'right' });
+  y += 28; LEGAL.forEach((t, i) => { y += tx(t, L, y, { s: i < 2 ? 11 : 9.5, b: i < 2, c: i < 2 ? [107, 58, 0] : [75, 93, 114] }) + 3; });
+  return doc.output('blob');
+}
+
+// ===== links y pegado =====
+const norm = t => String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+// primero Córdoba; si lo pegado de ese auto no alcanza, el link pasa a todo el país
+const mismoAuto = () => state.q && state.q.auto === $('auto').value.trim() && state.q.anio === Math.round(num($('anio').value));
+const todoElPais = () => !!(mismoAuto() && state.r?.comparables.some(c => c.origen === 'pegada' && /^Mercado/.test(c.fuente)) && calcular().ok.length < POCAS);
+const necesitaLinks = () => (!busy && !!state.r && calcular().ok.length <= PUNTA * 2) || todoElPais();
+function links() {
+  $('s-traer').hidden = !necesitaLinks();
+  const auto = $('auto').value.trim(), anio = num($('anio').value), km = num($('km').value), ta = TOL_ANIO, tk = TOL_KM;
+  const pais = todoElPais();
+  const ok = auto && anio > 1979 && km > 0, a = $('l-ml'), b = $('l-fb');
+  a.classList.toggle('off', !ok); b.classList.toggle('off', !ok);
+  if (!ok) { a.removeAttribute('href'); b.removeAttribute('href'); return; }
+  const lo = Math.max(km - tk, 0), hi = km + tk, prov = pais ? '' : 'cordoba/';
+  a.textContent = pais ? 'Abrir Mercado Libre (todo el país)' : 'Abrir Mercado Libre (Córdoba)';
+  const slug = norm(auto).replace(/[^a-z0-9.]+/g, '-').replace(/^-|-$/g, '');
+  a.href = `https://vehiculos.mercadolibre.com.ar/${prov}${anio - ta}-${anio + ta}/${slug}_KILOMETERS_${lo}km-${hi}km_NoIndex_True`;
+  b.href = `https://www.facebook.com/marketplace/cordoba/search?query=${encodeURIComponent(auto)}&minYear=${anio - ta}&maxYear=${anio + ta}&minMileage=${lo}&maxMileage=${hi}`;
+}
+const entero = t => Number(String(t).replace(/\D/g, '')) || 0;
+function leerML(L) {
+  const out = []; let ini = 0;
+  L.forEach((l, i) => {
+    const m = l.match(/^(?:((?:19|20)\d\d)\s*[|·-]?\s*)?([\d.]+)\s*km$/i); if (!m) return;
+    const anio = m[1] || (/^(19|20)\d\d$/.test(L[i - 1] || '') ? L[i - 1] : ''); if (!anio) return;
+    const blo = L.slice(Math.max(ini, i - 12), i); ini = i + 1;
+    let k = -1, precio = 0, usd = false;
+    for (let j = blo.length - 1; j >= 0; j--) {   // de abajo hacia arriba: el precio queda último, el anticipo se saltea
+      const p = blo[j].match(/^(US\$|U\$S|\$)\s*([\d.]*)$/i); if (!p) continue;
+      if (/anticipo/i.test(blo[j - 1] || '')) continue;
+      precio = entero(p[2] || blo[j + 1]); usd = /u/i.test(p[1]); k = j; break;
+    }
+    if (k < 1 || !precio) return;
+    const antes = blo.slice(0, k).filter(x => /[a-z]/i.test(x));
+    const titulo = [...antes].reverse().find(x => new RegExp('\\b' + anio + '\\b').test(x)) || antes[antes.length - 1] || '';
+    if (titulo) out.push({ titulo, anio: +anio, km: entero(m[2]), precio, moneda: usd ? 'USD' : 'ARS', fuente: 'Mercado Libre' + (L[i + 1] ? ', ' + L[i + 1] : '') });
+  });
+  return out;
+}
+function leerFB(L) {
+  const out = []; let malos = 0;
+  const esP = l => /^(US\$|U\$S|USD|ARS|\$)\s?\$?\s?[\d.,]+$/i.test(l || '') || /^gratis$/i.test(l || '');
+  L.forEach((l, i) => {
+    if (!esP(l) || esP(L[i - 1])) return;
+    const j = esP(L[i + 1]) ? i + 2 : i + 1, t = L[j] || '', m = t.match(/^((?:19|20)\d\d)\s+(?=.*[a-z])/i); if (!m) return;
+    const precio = entero(l), usd = /^U/i.test(l) || (precio >= 1000 && precio < 100000);
+    const relleno = /^(\d)\1+$/.test(precio) || '1234567890'.startsWith(String(precio).slice(0, 5));
+    if (relleno || (usd ? precio < 1000 : precio < 2e6)) { malos++; return; }
+    const kl = [L[j + 1], L[j + 2]].map(x => (x || '').match(/^([\d.,]+)\s*(k|mil)?\s*(?:km|kil[oó]metros)/i)).find(Boolean);
+    out.push({ titulo: t, anio: +m[1], km: kl ? entero(kl[1]) * (kl[2] ? 1000 : 1) : 0, precio, moneda: usd ? 'USD' : 'ARS', fuente: 'Marketplace' + (L[j + 1] && !kl ? ', ' + L[j + 1] : '') });
+  });
+  return { out, malos };
+}
+function pegar(texto, html) {
+  const di = (t, err) => { $('m-pega').textContent = t; $('m-pega').className = 'msg' + (err ? ' err' : ''); if (!err) msg(t); };
+  const auto = $('auto').value.trim(), anio = Math.round(num($('anio').value)), km = num($('km').value);
+  if (!auto || !anio || !km) return di('Primero completá el auto, el año y los km de arriba.', true);
+  const L = texto.replace(/[\u200b-\u200f\ufeff]/g, '').replace(/\u00a0/g, ' ').split(/\r?\n/).map(x => x.trim()).filter(Boolean);
+  let nue = leerML(L), malos = 0;
+  if (!nue.length) { const f = leerFB(L); nue = f.out; malos = f.malos; }
+  if (!nue.length) return di('No encontré publicaciones en lo que pegaste. Copiá la página de resultados entera, no una sola publicación.', true);
+  if (html) {
+    const mapa = {};
+    new DOMParser().parseFromString(html, 'text/html').querySelectorAll('a[href]').forEach(a => { const k = norm(a.textContent).trim(), h = a.getAttribute('href'); if (k && /^https:/.test(h)) (mapa[k] ||= []).push(h); });
+    nue.forEach(c => { c.url = mapa[norm(c.titulo)]?.shift() || ''; });
+  }
+  const yaPais = todoElPais();
+  if (!state.q || state.q.auto !== auto || state.q.anio !== anio) { if (state.q) autoNuevo(); state = { r: null, q: null }; }
+  state.q = { auto, anio, km };
+  state.r ||= vacio();
+  const todas = state.r.comparables, clave = c => [norm(c.titulo), c.anio, c.km, c.precio, c.moneda].join('|'), vistas = new Set(todas.map(clave));
+  const pal = norm(auto).split(/[^a-z0-9.]+/).filter(Boolean), tiene = (c, p) => norm(c.titulo).split(/[^a-z0-9.]+/).includes(p);
+  const usa = pal.filter(p => nue.filter(c => tiene(c, p)).length >= Math.max(1, nue.length * 0.1)), raras = pal.filter(p => !usa.includes(p));
+  let n = 0, rep = 0, otra = 0;
+  nue.forEach(c => {
+    if (vistas.has(clave(c))) { rep++; return; }
+    vistas.add(clave(c)); n++;
+    if (!usa.every(p => tiene(c, p))) { c.off = true; c.nota = 'otra versión'; otra++; }
+    todas.push({ ...c, origen: 'pegada' });
+  });
+  $('det').open = true;
+  render(); save();
+  if (!state.r.infoauto.valor && !state.r.infoauto.visto) completar();
+  di([`Cargué ${n} publicaciones de ${nue[0].fuente.split(',')[0]}.`, rep ? `Repetidas que no sumé: ${rep}.` : '', otra ? `Destildadas por ser de otra versión: ${otra}.` : '', malos ? `Descartadas por precio de relleno: ${malos}.` : '',
+    raras.length ? `Casi ningún aviso dice «${raras.join(' ')}»: revisá en la tabla que sean de esa versión.` : '', todoElPais() && !yaPais ? 'Son pocas: abrí Mercado Libre de nuevo, ahora busca en todo el país, y pegalo también.' : '', todas.some(c => c.moneda === 'USD') && !num($('dolar').value) ? 'Hay avisos en dólares: cargá el dólar en «Cambiar un gasto o el precio» para que cuenten.' : ''].filter(Boolean).join(' '));
+}
+
+function pintarHist() {
+  $('hi').innerHTML = hist.length ? hist.map((h, i) => `<li><div><b>${esc(h.auto)}</b><div class="d">${esc(h.f)} · ${esc(Number(h.km).toLocaleString('es-AR'))} km · ${h.pm > 0 ? 'Mercado ' + esc(fmt(h.pm)) : 'InfoAuto ' + esc(fmt(h.pi))}</div></div>
+    <div style="display:flex;gap:8px;align-items:center"><b class="num">${esc(fmt(h.of))}</b><button data-h="${i}" type="button">Borrar</button></div></li>`).join('')
+    : '<li class="d">Todavía no guardaste cotizaciones.</li>';
+}
+
+// ===== InfoAuto y dólar: los trae el servidor =====
+const vacio = () => ({ comparables: [], dolar: {}, infoauto: {} });
+const autoNuevo = () => { $('rep').value = '0'; ['infoauto', 'ptutu', 'cli', 'dom'].forEach(id => $(id).value = ''); };
 let TOKEN = st.get('cot-token', '');
-const PRM = new URLSearchParams(location.search);
-const DESDE_PERITAJE = PRM.get('desde') === 'peritaje';
+const PRM = new URLSearchParams(location.search), DESDE_PERITAJE = PRM.get('desde') === 'peritaje';
 async function api(url, opts = {}) {
   try {
     const r = await fetch(url, { ...opts, headers: { 'Content-Type': 'application/json', 'x-api-key': TOKEN, ...(opts.headers || {}) } });
     const j = await r.json();
     if (j.necesitaToken) { $('tokbox').hidden = false; $('tok').focus(); return { error: 'Ingresá la clave de acceso del cotizador.' }; }
-    if (!j.ok) return { error: j.error || 'Error del servidor' };
+    if (!j.ok) return { error: j.error || 'Error del servidor', status: r.status };
     return j;
   } catch (e) { return { error: 'No hay conexión con el servidor' }; }
 }
-// Adaptador: mismas operaciones que usaba la interfaz
-async function pedir(m) {
-  if (m.tipo === 'buscar') {
-    const r = await api('/api/buscar?q=' + encodeURIComponent(m.texto) + '&pagina=' + (m.pagina || 0));
-    if (r.error) return r;
-    return { data: { totalElements: r.total, pages: r.paginas, content: r.versiones.map(v => ({ codia: v.codia, description: v.descripcion, brand: { name: v.marca }, prices_from: v.desde, prices_to: v.hasta })) } };
-  }
-  if (m.tipo === 'consultados') {
-    const r = await api('/api/precios/' + encodeURIComponent(m.codia));
-    return r.error ? r : { data: (r.precios || []).map(p => ({ year: p.anio, amount: p.precio })) };
-  }
-  if (m.tipo === 'consultar') {
-    const r = await api('/api/consultar/' + encodeURIComponent(m.codia), { method: 'POST' });
-    return r.error ? r : { data: r.precios.map(p => ({ year: p.anio, amount: p.precio })) };
-  }
-  return { error: 'Pedido desconocido' };
-}
 async function verEstado() {
-  const r = await api('/api/estado');
-  if (r.error) return estado(false, 'Servidor: ' + r.error);
-  estado(r.conectado, r.conectado ? 'Nexo: conectado' : 'Nexo: ' + (r.error || 'sin conexión'));
+  const r = await api('/api/estado'), ok = !r.error && r.conectado;
+  $('est').textContent = ok ? 'InfoAuto: conectado' : 'InfoAuto: sin conexión'; $('est').title = r.error || '';
+  $('est').style.background = ok ? 'rgba(130,183,53,.35)' : 'rgba(226,87,76,.45)';
 }
-function msg(t, err) { $('ms').textContent = t; $('ms').className = 'msg' + (err ? ' err' : ''); }
-function estado(ok, txt) { $('est').textContent = txt; $('est').style.background = ok ? 'rgba(130,183,53,.35)' : 'rgba(226,87,76,.45)'; }
-function sinSesion() {
-  estado(false, 'Nexo: sin sesión');
-  msg('El servidor no pudo iniciar sesión en Nexo. Revisá NEXO_EMAIL y NEXO_PASSWORD en Railway.', true);
-}
-
-// ===== estado =====
-// Período de precios: InfoAuto carga precios nuevos el día 3 de cada mes.
-// Al empezar un período nuevo se limpian el historial y los precios guardados.
-function periodoActual(d = new Date()) {
-  let y = d.getFullYear(), m = d.getMonth();
-  if (d.getDate() < 3) { m -= 1; if (m < 0) { m = 11; y -= 1; } }
-  return `${y}-${String(m + 1).padStart(2, '0')}`;
-}
-const PERIODO = periodoActual();
-if (st.get('cot-periodo', null) !== PERIODO) {
-  st.set('cot-hist', []);
-  st.set('cot-precios', {});
-  st.set('cot-periodo', PERIODO);
-}
-let hist = st.get('cot-hist', []);
-let busq = { texto: '', anio: null, pagina: 0, total: 0, lista: [] };
-let sel = null; // {v, precios, anio}
-const cache = st.get('cot-precios', {}); // codia -> [{year,amount}]
-
-function separar(t) {
-  const m = t.match(/\b(19[89]\d|20[0-3]\d)\b/);
-  const anio = m ? +m[1] : null;
-  const texto = t.replace(m ? m[0] : '', ' ').replace(/\s+/g, ' ').trim();
-  return { texto, anio };
-}
-
-async function buscar(pagina = 0) {
-  const { texto, anio } = separar($('q').value);
-  if (!texto) return msg('Escribí marca, modelo y versión.', true);
-  msg('Buscando en InfoAuto…');
-  $('bb').disabled = true;
-  const r = await pedir({ tipo: 'buscar', texto, pagina });
-  $('bb').disabled = false;
-  if (r.login) return sinSesion();
-  if (r.error) return msg('Nexo respondió: ' + r.error, true);
-  estado(true, 'Nexo: conectado');
-  const d = r.data;
-  if (pagina === 0) busq = { texto, anio, pagina: 0, total: d.totalElements, lista: [] };
-  busq.pagina = pagina;
-  busq.lista = busq.lista.concat(d.content || []);
-  pintarVersiones(d.pages > pagina + 1);
-}
-
-function pintarVersiones(hayMas) {
-  const { anio, lista } = busq;
-  const ok = v => !anio || (v.prices_from <= anio && anio <= v.prices_to);
-  const orden = lista.filter(ok).concat(lista.filter(v => !ok(v)));
-  const n = lista.filter(ok).length;
-  if (!lista.length) { msg('No encontré versiones. Probá con menos palabras (ej.: "208 allure").', true); $('vs').innerHTML = ''; $('mas').hidden = true; return; }
-  msg(anio ? `${n} de ${lista.length} versiones tienen precio para ${anio}${busq.total > lista.length ? ' (hay más)' : ''}.` : `${lista.length} versiones${busq.total > lista.length ? ' (hay más)' : ''}. Agregá el año para filtrar.`);
-  $('vs').innerHTML = orden.map(v => {
-    const fuera = !ok(v), ya = cache[v.codia] ? ' · ya consultada' : '';
-    return `<li class="${sel && sel.v.codia === v.codia ? 'sel' : ''}" style="${fuera ? 'opacity:.55' : ''}">
-      <div><b>${esc(v.brand?.name)} ${esc(v.description)}</b><small>Años ${esc(v.prices_from)}–${esc(v.prices_to)} · CODIA ${esc(v.codia)}${ya}</small></div>
-      <button type="button" data-c="${esc(v.codia)}">Elegir</button></li>`;
-  }).join('');
-  $('mas').hidden = !hayMas;
-}
-
-async function elegir(codia) {
-  const v = busq.lista.find(x => String(x.codia) === String(codia));
-  if (!v) return;
-  sel = { v, precios: null, anio: busq.anio };
-  pintarVersiones(!$('mas').hidden);
-  $('au').textContent = `${v.brand?.name || ''} ${v.description}`;
-  $('cuerpo').innerHTML = '<p class="empty">Revisando si esta versión ya está consultada…</p>';
-  let p = cache[codia];
-  if (!p) {
-    const r = await pedir({ tipo: 'consultados', codia });
-    if (r.login) return sinSesion();
-    if (r.error) { $('cuerpo').innerHTML = `<p class="empty">Error de Nexo: ${esc(r.error)}</p>`; return; }
-    if (r.data && r.data.length) { p = r.data; cache[codia] = p; st.set('cot-precios', cache); }
+// Una versión que nadie consultó en el mes gasta 1 consulta de Nexo: se pide solo si la persona lo confirma (gastar).
+async function pedirInfoauto({ auto, anio, km, codia, gastar }) {
+  const cotizar = b => api('/api/cotizar', { method: 'POST', body: JSON.stringify({ anio, km, gastarConsulta: !!gastar, ...b }) });
+  let r;
+  if (codia) r = await cotizar({ codia });
+  else {
+    // Si no lo encuentra como está escrito, prueba sacando la última palabra, hasta dejar marca y modelo.
+    const p = auto.split(/\s+/).filter(x => x !== String(anio));
+    for (let n = p.length, i = 0; i < 4 && n >= Math.min(2, p.length); n--, i++) { r = await cotizar({ q: `${p.slice(0, n).join(' ')} ${anio}` }); if (r.status !== 404) break; }
+    if (r.status === 404) r.error = 'No encontré ese auto en InfoAuto. Escribilo como en la guía (ej.: Peugeot 208 Allure 1.6) o cargá el precio a mano.';
   }
-  if (p) { sel.precios = p; return pintarTicket(); }
-  $('cuerpo').innerHTML = `<div class="cost">Esta versión todavía no fue consultada en Nexo. Ver el precio gasta <b>1 consulta</b> y trae todos los años de esta versión.
-    <div><button class="go" id="gastar" type="button">Consultar precio (1 consulta)</button></div></div>`;
-  $('gastar').addEventListener('click', async () => {
-    $('gastar').disabled = true; $('gastar').textContent = 'Consultando en Nexo…';
-    const r = await pedir({ tipo: 'consultar', codia });
-    if (r.login) return sinSesion();
-    if (r.error || !r.data || !r.data.length) { $('cuerpo').innerHTML = `<p class="empty">No pude traer el precio${r.error ? ': ' + esc(r.error) : ''}. Probá abrir la versión en Nexo y volvé a elegirla.</p>`; return; }
-    cache[codia] = r.data; st.set('cot-precios', cache);
-    sel.precios = r.data; pintarTicket(); pintarVersiones(!$('mas').hidden);
+  if (r.error) throw new Error(r.error);
+  const versiones = [r.version, ...(r.alternativas || [])].filter(Boolean).map(v => ({ codia: String(v.codia), nombre: v.nombre, desde: v.desde, hasta: v.hasta }));
+  const base = { codia: String(r.codia), versiones };
+  if (r.necesitaConsulta) return { ...base, consulta: true };
+  if (r.necesitaAnio) return { ...base, aviso: r.mensaje };
+  return { ...base, valor: r.cotizacion.precioInfoauto };
+}
+// Mientras llega la respuesta la persona puede haber pasado a otro auto: lo que llega se guarda en el auto que lo pidió.
+async function traerInfoauto(extra = {}) {
+  const { r, q } = state, antes = r.infoauto;
+  r.infoauto = { visto: true, buscando: true, versiones: antes.versiones || [], codia: extra.codia || '' }; render();
+  try {
+    const j = await pedirInfoauto({ ...q, ...extra }), todas = new Map([...(antes.versiones || []), ...j.versiones].map(v => [v.codia, v]));
+    r.infoauto = { ...j, versiones: [...todas.values()], visto: true };
+  } catch (e) { r.infoauto = { visto: true, versiones: antes.versiones || [], error: e.message }; }
+  if (state.r === r) { if (r.infoauto.valor) $('infoauto').value = ''; render(); save(); }
+}
+async function completar() {
+  const { r, q } = state;
+  api('/api/dolar').then(d => {
+    if (d.error || state.r !== r) return;
+    r.dolar = d; if (!num($('dolar').value)) $('dolar').value = Math.round(d.valor).toLocaleString('es-AR');
+    render(); save();
   });
+  await traerInfoauto();
 }
-
-function pintarTicket() {
-  const precios = sel.precios.slice().sort((a, b) => b.year - a.year);
-  if (!precios.some(p => p.year === sel.anio)) sel.anio = precios[0].year;
-  const yrs = `<div class="yrs">${precios.map(p => `<button type="button" data-y="${p.year}" class="${p.year === sel.anio ? 'on' : ''}">${p.year}</button>`).join('')}</div>`;
-  const pi = precios.find(p => p.year === sel.anio).amount;
-  const km = num($('km').value);
-  const c = calc(pi, km); sel.c = c;
-  const aviso = busq.anio && busq.anio !== sel.anio ? `<p class="empty">No hay precio ${busq.anio} para esta versión; muestro ${sel.anio}.</p>` : '';
-  $('cuerpo').innerHTML = `${yrs}${aviso}
-    <div class="big num">${fmt(c.of)}</div>
-    <p class="dto">${c.tot}% menos que InfoAuto (${c.rp.p}% por precio + ${c.rk.p}% por km)</p>
-    <div class="bar"><i class="b1" style="width:${100 - c.tot}%"></i><i class="b2" style="width:${c.rp.p}%"></i><i class="b3" style="width:${c.rk.p}%"></i></div>
-    <div class="lg"><span><b class="b1"></b>Oferta</span><span><b class="b2"></b>Desc. por precio</span><span><b class="b3"></b>Desc. por km</span></div>
-    <table><tbody>
-      <tr><td>Precio InfoAuto ${sel.anio}</td><td class="num">${fmt(pi)}</td></tr>
-      <tr><td>Descuento por precio (${c.rp.p}%)</td><td class="num">− ${fmt(c.dP)}</td></tr>
-      <tr><td>Depreciación por ${km.toLocaleString('es-AR')} km (${c.rk.p}%)</td><td class="num">${c.dK ? '− ' + fmt(c.dK) : '$ 0'}</td></tr>
-      <tr class="tot"><td>Oferta de toma</td><td class="num">${fmt(c.of)}</td></tr>
-    </tbody></table>
-    ${km ? '' : '<p class="empty">Cargá los kilómetros para aplicar la depreciación.</p>'}
-    <div class="act"><button class="go" id="sv" type="button">Guardar</button><button class="${DESDE_PERITAJE ? 'go' : 'gh'}" id="cp" type="button">${DESDE_PERITAJE ? 'Copiar para el peritaje' : 'Copiar resumen'}</button></div>
-    <div class="msg" id="m2" style="color:#3d7a12"></div>`;
-  reglas();
+function tarjetaInfoauto() {
+  const i = state.r?.infoauto || {}, c = $('c-ia'); c.hidden = !i.visto; if (!i.visto) return;
+  const actual = (i.versiones || []).find(v => v.codia === i.codia), otras = (i.versiones || []).filter(v => v.codia !== i.codia);
+  const nombre = actual ? `<b>${esc(actual.nombre)}</b>` : '';
+  c.innerHTML = `<h2>InfoAuto</h2>` + (i.buscando ? '<p>Buscando el precio…</p>'
+    : i.valor ? `<p>${nombre} ${esc(state.q.anio)}: <b class="hl num">${esc(fmt(i.valor))}</b></p>`
+    : i.consulta ? `<p>${nombre}</p><p class="small">Esta versión todavía no se consultó este mes. Ver el precio gasta 1 consulta.</p><button class="go" type="button" data-gastar="${esc(i.codia)}">Ver el precio (1 consulta)</button>`
+    : `<p>${nombre} ${esc(i.aviso || i.error || '')}</p>`)
+    + (otras.length && !i.buscando ? `<p class="small" style="margin-bottom:6px">¿Es otra versión?</p><div class="chips">${otras.map(v => `<button class="gh" type="button" data-codia="${esc(v.codia)}">${esc(v.nombre)}${v.desde ? ` <span class="small">${esc(v.desde)} a ${esc(v.hasta)}</span>` : ''}</button>`).join('')}</div>` : '');
 }
-
-function resumen() {
-  const c = sel.c, v = sel.v;
-  return `Cotización Tutu Automotores\n${v.brand?.name || ''} ${v.description} ${sel.anio}\nKilometraje: ${c.km.toLocaleString('es-AR')} km\nPrecio InfoAuto: ${fmt(c.pi)}\nDescuento por precio (${c.rp.p}%): −${fmt(c.dP)}\nDepreciación por km (${c.rk.p}%): −${fmt(c.dK)}\nOFERTA DE TOMA: ${fmt(c.of)}`;
-}
-
-function reglas() {
-  const c = sel && sel.c;
-  $('rp').innerHTML = PREC.map(r => `<tr style="${c && c.rp === r ? 'color:#82B735;font-weight:700' : ''}"><td>${r.t}</td><td class="num">−${r.p}%</td></tr>`).join('');
-  $('rk').innerHTML = KM.map(r => `<tr style="${c && c.rk === r ? 'color:#82B735;font-weight:700' : ''}"><td>${r.t}</td><td class="num">${r.p ? '−' + r.p + '%' : '0%'}</td></tr>`).join('');
-}
-
-function pintarHist() {
-  $('hi').innerHTML = hist.length ? hist.map((h, i) => `<li><div><b>${esc(h.auto)}</b><div class="d">${esc(h.f)} · ${Number(h.km).toLocaleString('es-AR')} km · InfoAuto ${fmt(h.pi)}</div></div>
-    <div style="display:flex;gap:8px;align-items:center"><b class="num">${fmt(h.of)}</b><button data-i="${i}" type="button">Borrar</button></div></li>`).join('')
-    : '<li class="d">Todavía no guardaste cotizaciones.</li>';
+async function cotizar(e) {
+  e.preventDefault();
+  if (busy) return;
+  const auto = $('auto').value.trim(), km = num($('km').value), anio = Math.round(num($('anio').value));
+  if (!auto || !anio || anio < 1980) return msg('Completá marca, modelo y versión, y el año.', true);
+  if (!km) return msg('Cargá los kilómetros.', true);
+  const mismo = state.r && state.q?.auto === auto && state.q?.anio === anio;
+  if (!mismo) { if (state.q) autoNuevo(); state = { r: vacio(), q: null }; }
+  state.q = { auto, anio, km };
+  busy = true; $('go').disabled = true; msg('Buscando el precio de InfoAuto…');
+  try { if (mismo && state.r.infoauto.valor) render(); else await completar(); }
+  finally { busy = null; $('go').disabled = false; render(); save(); }
+  const n = calcular().ok.length;
+  msg(n > PUNTA * 2 ? `Listo: ${n} autos parecidos.` : 'Para el valor de mercado, traé los avisos con los links de abajo.');
 }
 
 // ===== eventos =====
-$('f').addEventListener('submit', e => { e.preventDefault(); sel = null; $('au').textContent = 'Elegí una versión de la lista'; $('cuerpo').innerHTML = '<p class="empty">Elegí la versión exacta.</p>'; buscar(0); });
-$('mas').addEventListener('click', () => buscar(busq.pagina + 1));
-$('vs').addEventListener('click', e => { const b = e.target.closest('button[data-c]'); if (b) elegir(b.dataset.c); });
-$('km').addEventListener('input', e => { const v = num(e.target.value); e.target.value = v ? v.toLocaleString('es-AR') : ''; if (sel && sel.precios) pintarTicket(); });
+$('f').addEventListener('submit', cotizar);
+$('c-ia').addEventListener('click', e => {
+  const b = e.target.closest('button'); if (!b) return;
+  traerInfoauto(b.dataset.gastar ? { codia: b.dataset.gastar, gastar: true } : { codia: b.dataset.codia });
+});
+document.addEventListener('input', e => {
+  if (['km', 'a-km', 'a-precio', 'rep', 'dolar', 'infoauto', 'pul', 'pos', 'ptutu'].includes(e.target.id)) { const v = Number(e.target.value.replace(/\D/g, '')); e.target.value = v ? v.toLocaleString('es-AR') : ''; }
+  if (['rep', 'dolar', 'infoauto', 'pul', 'pos', 'ptutu', 'cli', 'dom'].includes(e.target.id)) render(); else links();
+  save();
+});
+document.addEventListener('change', e => {
+  const i = e.target.dataset?.i;
+  if (i != null) { const c = state.r.comparables[+i]; c.off = !e.target.checked; c.nota = ''; render(); save(); }
+  const k = e.target.dataset?.km;
+  if (k != null && entero(e.target.value)) { state.r.comparables[+k].km = entero(e.target.value); render(); save(); }
+});
+$('a-add').addEventListener('click', () => {
+  const precio = num($('a-precio').value), anio = Math.round(num($('a-anio').value)), km = Math.round(num($('a-km').value));
+  const auto = $('auto').value.trim(), qa = Math.round(num($('anio').value)), qk = num($('km').value);
+  if (!precio || !anio || !km) { $('m-add').textContent = 'Completá año, km y precio.'; return; }
+  if (!state.r && (!auto || !qa || !qk)) { $('m-add').textContent = 'Primero completá arriba el auto, el año y los km.'; return; }
+  $('m-add').textContent = '';
+  if (!state.r) state = { r: vacio(), q: { auto, anio: qa, km: qk } };
+  state.r.comparables.push({ titulo: 'Agregada a mano', fuente: 'Carga manual', url: '', anio, km, precio, moneda: 'ARS', origen: 'mano' });
+  ['a-anio', 'a-km', 'a-precio'].forEach(id => $(id).value = '');
+  render(); save();
+});
+$('pega').addEventListener('paste', e => {
+  const t = e.clipboardData?.getData('text/plain') || ''; if (!t) return;
+  e.preventDefault(); $('pega').value = ''; pegar(t, e.clipboardData.getData('text/html'));
+});
+$('pega').addEventListener('change', () => { const t = $('pega').value; if (t.trim()) { pegar(t, ''); $('pega').value = ''; } });
+$('wa').addEventListener('click', async () => {
+  const d = state.inf; if (!d) return;
+  const t = ['*TUTU AUTOMOTORES*', '*Informe de toma*', d.titulo, d.sub, '', ...d.v3.map(([a, b]) => `${a}: ${b}`), '', ...d.filas.slice(1).map(([a, b]) => `${a}: ${b}`), '', `*Precio que ofrece Tutu: ${d.total}*`, '', ...LEGAL].join('\n');
+  try { await navigator.clipboard.writeText(t); $('m-inf').textContent = 'Informe copiado. Pegalo en WhatsApp.'; } catch (e) { $('m-inf').textContent = 'No se pudo copiar.'; }
+});
+$('pdf').addEventListener('click', async () => {
+  if (!state.inf) return;
+  try {
+    const a = document.createElement('a');
+    a.download = ('Informe de toma ' + state.inf.titulo).replace(/[^\p{L}\p{N} .-]/gu, '') + '.pdf';
+    a.href = URL.createObjectURL(await hacerPdf()); a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 60e3);
+    $('m-inf').textContent = 'PDF listo.';
+  } catch (e) { $('m-inf').textContent = 'No se descargó el PDF. Podés usar «Copiar para WhatsApp».'; }
+});
 $('cuerpo').addEventListener('click', async e => {
-  const y = e.target.closest('button[data-y]');
-  if (y) { sel.anio = +y.dataset.y; busq.anio = sel.anio; return pintarTicket(); }
-  if (e.target.id === 'sv') {
-    const c = sel.c, d = new Date();
-    hist.unshift({ auto: `${sel.v.brand?.name || ''} ${sel.v.description} ${sel.anio}`, km: c.km, pi: c.pi, of: c.of, f: d.toLocaleDateString('es-AR') + ' ' + d.toLocaleTimeString('es-AR', { hour: '2-digit', minute: '2-digit' }) });
+  if (e.target.id === 'sv' && state.c && isFinite(state.c.of)) {
+    const d = new Date();
+    hist.unshift({ auto: $('au').textContent, km: num(state.q?.km), pm: state.c.mercado, pi: state.c.ia, of: state.c.of, f: d.toLocaleDateString('es-AR') + ' ' + d.toLocaleTimeString('es-AR', { hour: '2-digit', minute: '2-digit' }) });
     hist = hist.slice(0, 100); st.set('cot-hist', hist); pintarHist(); $('m2').textContent = 'Guardado en el historial.';
   }
+  if (e.target.id === 'cperi') {
+    // Peritajes lee este texto: necesita estas líneas tal cual (Cotización Tutu, versión, Kilometraje, Precio InfoAuto, OFERTA DE TOMA).
+    const i = state.r.infoauto, v = (i.versiones || []).find(x => x.codia === i.codia), c = state.c;
+    const t = `Cotización Tutu Automotores\n${v ? v.nombre : state.q.auto} ${state.q.anio}\nKilometraje: ${Math.round(state.q.km).toLocaleString('es-AR')} km\nPrecio InfoAuto: ${fmt(c.ia)}\nOFERTA DE TOMA: ${fmt(c.of)}`;
+    try { await navigator.clipboard.writeText(t); $('m2').textContent = 'Copiado. Volvé a Peritajes y pegalo en «Pegá el resumen del cotizador».'; }
+    catch (err) { $('m2').textContent = 'No se pudo copiar.'; }
+  }
   if (e.target.id === 'cp') {
-    try { await navigator.clipboard.writeText(resumen()); $('m2').textContent = DESDE_PERITAJE ? 'Copiado. Volvé a Peritajes y pegalo en "Pegá el resumen del cotizador".' : 'Resumen copiado. Pegalo en WhatsApp.'; }
+    try { await navigator.clipboard.writeText(resumen); $('m2').textContent = 'Cuenta interna copiada. Es para Tutu, no para el cliente.'; }
     catch (err) { $('m2').textContent = 'No se pudo copiar.'; }
   }
 });
-$('hi').addEventListener('click', e => { const b = e.target.closest('button[data-i]'); if (!b) return; hist.splice(+b.dataset.i, 1); st.set('cot-hist', hist); pintarHist(); });
+$('hi').addEventListener('click', e => { const b = e.target.closest('button[data-h]'); if (!b) return; hist.splice(+b.dataset.h, 1); st.set('cot-hist', hist); pintarHist(); });
 
-$('tf').addEventListener('submit', e => { e.preventDefault(); TOKEN = $('tok').value.trim(); st.set('cot-token', TOKEN); $('tokbox').hidden = true; verEstado(); if ($('q').value.trim()) buscar(0); });
-reglas(); pintarHist(); $('q').focus(); verEstado();
+// ===== guardar y recuperar =====
+const snap = () => ({ f: Object.fromEntries(FIELDS.map(id => [id, $(id).value])), s: { r: state.r, q: state.q } });
+function save() { st.set('tutu-cot-estado', snap()); }
+function start() {
+  const d = st.get('tutu-cot-estado', {}) || {};
+  if (d?.f) FIELDS.forEach(id => { if (id in d.f && $(id)) { const e = $(id), v = e.value; e.value = d.f[id]; if (e.tagName === 'SELECT' && !e.value) e.value = v; } });
+  if (d?.s?.r) state = { r: { ...vacio(), ...d.s.r }, q: d.s.q };
+  if (state.r?.infoauto.buscando) state.r.infoauto = {};
+  render(); pintarHist();
+}
+$('tf').addEventListener('submit', e => { e.preventDefault(); TOKEN = $('tok').value.trim(); st.set('cot-token', TOKEN); $('tokbox').hidden = true; verEstado(); if ($('auto').value.trim() && !state.r?.infoauto.valor) $('f').requestSubmit(); });
+start(); verEstado();
 
-// ===== conexión con Peritajes by Abel Fernández =====
-// La app de peritajes abre: ?q=Peugeot 208 Allure 2017&km=85000&desde=peritaje
+// ===== conexión con Peritajes =====
+// La web de peritajes abre: ?q=Peugeot 208 Allure 2017&km=85000&desde=peritaje
 if (PRM.get('q')) {
-  $('q').value = PRM.get('q');
-  const k = num(PRM.get('km') || '');
-  if (k) $('km').value = k.toLocaleString('es-AR');
-  buscar(0);
+  const q = PRM.get('q'), a = q.match(/\b(19[89]\d|20[0-3]\d)\b/), k = entero(PRM.get('km') || '');
+  $('auto').value = q.replace(a ? a[0] : '', ' ').replace(/\s+/g, ' ').trim(); $('anio').value = a ? a[0] : ''; $('km').value = k ? k.toLocaleString('es-AR') : '';
+  if (a && k) $('f').requestSubmit(); else links();
 }
 }

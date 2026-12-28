@@ -1,16 +1,23 @@
 # Cotizador Tutu · InfoAuto
 
-App web de Tutu Automotores. El vendedor escribe el auto ("208 allure 2017") y los km; la app busca la versión y el precio en InfoAuto Nexo y calcula la oferta de toma.
+App web de Tutu Automotores. El vendedor escribe el auto, el año y los km; la app trae el precio de InfoAuto Nexo, calcula el valor de mercado con los avisos que se pegan de Mercado Libre o Marketplace, y arma el precio Tutu y el informe para el cliente (PDF o WhatsApp).
 
-## Reglas de toma
+## Reglas de toma de la pantalla
 
-- Precio InfoAuto hasta $15.000.000: −25%
-- De $15.000.000 a $50.000.000: −20%
-- Más de $50.000.000: −15%
+Están en `public/app.js`, arriba de todo.
+
+- Valor de mercado: avisos de ± 1 año y ± 20.000 km, sin los 2 más caros ni los 2 más baratos; promedio del tercio más barato de lo que queda. Hacen falta 5 o más.
+- Descuento por precio: 25% hasta $15.000.000, 20% hasta $50.000.000 y 15% más arriba.
+- Tope: el valor de toma nunca supera InfoAuto −25%. Sin avisos suficientes, se usa ese tope.
+- Se restan los arreglos y, como mínimo, $300.000 de pulido y limpieza y $300.000 de posición venta.
+
+## Reglas de `/api/cotizar`
+
+Son otras: las usa Peritajes, y no cambian lo que muestra esta pantalla. Están en `server.js`, en `REGLAS`.
+
+- Precio InfoAuto hasta $15.000.000: −25%; hasta $50.000.000: −20%; más: −15%.
 - Kilometraje: menos de 50.000 km 0% · 50.000–100.000 km 1% · 100.001–150.000 km 2% · 150.001–240.000 km 3% · más de 240.000 km 4%
 - Los dos porcentajes se suman y se aplican sobre el precio de InfoAuto.
-
-Las reglas están en `server.js`, en `REGLAS`.
 
 ## Consultas de Nexo
 
@@ -42,7 +49,8 @@ Las reglas están en `server.js`, en `REGLAS`.
 Si hay `APP_TOKEN`, mandarlo en el header `x-api-key`.
 
 - `GET /api/estado`: si el servidor está conectado a Nexo.
-- `GET /api/reglas`: las reglas de toma (`hasta: null` = sin tope).
+- `GET /api/dolar`: dólar blue, para los avisos en dólares.
+- `GET /api/reglas`: las reglas de `/api/cotizar` (`hasta: null` = sin tope).
 - `GET /api/buscar?q=208 allure 2017`: versiones (gratis).
 - `GET /api/precios/:codia`: precios por año si la versión ya fue consultada (gratis), si no `precios: null`.
 - `POST /api/consultar/:codia`: abre la versión en Nexo (1 consulta si es nueva).
