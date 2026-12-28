@@ -60,7 +60,7 @@ const Filtros = (() => {
     if (f.cabina && t.cabina && t.cabina !== f.cabina) return 'otra cabina';
     if (f.motor && t.motor && Math.abs(t.motor - f.motor) > .05) return 'otro motor';
     if (f.conVersion && !propio && t.hib !== f.hib && (t.hib || f.hib)) return 'otro motor';
-    if (f.conVersion && !propio && t.plus !== f.plus) return 'otra versión';
+    if (f.conVersion && !propio && t.plus && !f.plus) return 'otra versión';
     if (propio) return '';
     if (f.caja && !caja) return 'no dice la caja';
     if (f.trac && !trac) return 'no dice la tracción';
@@ -69,7 +69,7 @@ const Filtros = (() => {
   const sacar = t => [AUTO, MANUAL, X4, X2, PTAS].reduce((s, re) => s.replace(re, ' '), norm(t)).replace(/\s+/g, ' ').trim();
   // Mercado Libre arma la dirección con los filtros en orden alfabético.
   function direccion({ auto, anio, km, tol, mas, f, ancho }) {
-    const slug = sacar(auto + (f.plus && !/\bplus\b/i.test(auto) ? ' plus' : '')).replace(/[^a-z0-9.]+/g, '-').replace(/^-|-$/g, '');
+    const slug = sacar(auto).replace(/[^a-z0-9.]+/g, '-').replace(/^-|-$/g, '');
     return `https://vehiculos.mercadolibre.com.ar/${anio - mas}-${anio + mas}/${slug}`
       + (f.puertas && !ancho ? `_DOORS_${f.puertas}-${f.puertas}` : '') + `_KILOMETERS_${Math.max(km - tol, 0)}km-${km + tol}km_NoIndex_True`
       + (f.trac && !ancho ? `_TRACTION*CONTROL_${f.trac === '4x4' ? 370880 : 370879}` : '')
@@ -77,7 +77,7 @@ const Filtros = (() => {
   }
   const texto = f => [f.caja, f.trac, f.puertas ? f.puertas + ' puertas' : '', f.cabina ? 'cabina ' + f.cabina : '', f.motor ? 'motor ' + f.motor.toFixed(1) : ''].filter(Boolean).join(', ');
   // Palabras de la versión de InfoAuto que sirven para reconocerla en un título (SRV, LTZ, Allure…).
-  const palabras = v => sacar(v).split(/[^a-z0-9.]+/).filter(x => /[a-z]/.test(x) && x.length > 1 && !/^([\d.]+(hp|cv|v|td|t|tdi)?|t?tdi?|tdci|dci|hdi|thp|tsi|nafta|diesel|gnc|turbo|dc|cd|sc|cs|cab|ptas?|hp|cv|abs|ab|l\d+|new|nuev[oa]|linea|hev|hybrid|plus)$/.test(x));
+  const palabras = v => sacar(v).split(/[^a-z0-9.]+/).filter(x => /[a-z]/.test(x) && x.length > 1 && !/^([\d.]+(hp|cv|v|td|t|tdi)?|t?tdi?|tdci|dci|hdi|thp|tsi|nafta|diesel|gnc|turbo|dc|cd|sc|cs|cab|ptas?|hp|cv|abs|ab|l\d+|new|nuev[oa]|linea|hev|hybrid|[\d.]+mpi)$/.test(x));
   return { leer, delAuto, dePagina, motivo, direccion, texto, sacar, palabras };
 })();
 if (typeof module === 'object') module.exports = Filtros;
