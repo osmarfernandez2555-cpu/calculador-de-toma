@@ -336,19 +336,24 @@ async function traerInfoauto(extra = {}) {
     const j = await pedirInfoauto({ ...q, ...extra }), todas = new Map([...(antes.versiones || []), ...j.versiones].map(v => [v.codia, v]));
     r.infoauto = { ...j, versiones: [...todas.values()], visto: true };
   } catch (e) { r.infoauto = { visto: true, versiones: antes.versiones || [], error: e.message }; }
-  if (state.r === r) { if (r.infoauto.valor) $('infoauto').value = ''; render(); save(); }
+  if (state.r === r) { if (r.infoauto.valor) $('infoauto').value = ''; render(); save(); if (!r.infoauto.consulta) traerAyuda(); }
 }
 // Recall, fallas conocidas, mantenimiento y argumentos: los arma la IA buscando en internet. Tarda, así que llega después del precio.
-async function traerAyuda() {
-  const { r, q } = state; r.ayuda = { buscando: true }; render();
-  const j = await api('/api/consejos', { method: 'POST', body: JSON.stringify(q) });
-  r.ayuda = j.error ? { error: j.error } : j;
+// Se piden para la versión exacta de InfoAuto (motor y caja), así que esperan a que esté elegida.
+async function traerAyuda(otraVez) {
+  const { r, q } = state, i = r.infoauto, auto = (i.versiones || []).find(v => v.codia === i.codia)?.nombre || q.auto;
+  if (!otraVez && r.ayuda?.auto === auto && !r.ayuda.error) return;
+  const pedido = r.ayuda = { auto, buscando: true }; render();
+  const j = await api('/api/consejos', { method: 'POST', body: JSON.stringify({ ...q, auto }) });
+  if (r.ayuda !== pedido) return;
+  r.ayuda = j.error ? { auto, error: j.error } : { ...j, auto };
   if (state.r === r) { render(); save(); }
 }
 function ayuda() {
-  const a = state.r?.ayuda || {}, hay = a.buscando || a.error || a.recalls; $('s-ayuda').hidden = !hay; if (!hay) return;
+  const a = state.r?.ayuda || {}, elegir = !a.auto && state.r?.infoauto.consulta, hay = elegir || a.buscando || a.error || a.recalls; $('s-ayuda').hidden = !hay; if (!hay) return;
   const li = l => `<ul>${l.map(t => `<li>${t}</li>`).join('')}</ul>`, bloque = (t, l, k = '') => l?.length ? `<div class="${k}"><h3>${t}</h3>${li(l)}</div>` : '';
-  $('ayuda').innerHTML = a.buscando ? '<p class="empty">Buscando recall, fallas conocidas y qué revisar. Tarda cerca de un minuto; el precio ya lo podés usar.</p>'
+  $('ayuda').innerHTML = elegir ? '<p class="empty">Elegí la versión en InfoAuto y busco recall, fallas conocidas y qué revisar.</p><button class="gh" type="button" id="ay-otra">Buscar para esta versión</button>'
+    : a.buscando ? '<p class="empty">Buscando recall, fallas conocidas y qué revisar. Tarda cerca de un minuto; el precio ya lo podés usar.</p>'
     : a.error ? `<p class="empty">${esc(a.error)}</p><button class="gh" type="button" id="ay-otra">Buscar de nuevo</button>`
     : `<div class="cols">${bloque('Recall', a.recalls.length ? a.recalls.map(x => `${esc(x.texto)} <a href="${esc(safeUrl(x.url))}" target="_blank" rel="noopener">Ver fuente</a>`)
         : [a.web ? 'No encontré un recall publicado en Argentina para este auto.' : 'No pude buscar recalls en internet.'], 'recall')}
@@ -356,8 +361,7 @@ function ayuda() {
       <p class="small">El recall se confirma con el número de chasis en un concesionario oficial. Lo demás es una guía armada con IA: vale lo que diga el peritaje.</p>`;
 }
 async function completar() {
-  const { r, q } = state;
-  if (!r.ayuda?.recalls && !r.ayuda?.buscando) traerAyuda();
+  const { r } = state;
   api('/api/dolar').then(d => {
     if (d.error || state.r !== r) return;
     r.dolar = d; if (!num($('dolar').value)) $('dolar').value = Math.round(d.valor).toLocaleString('es-AR');
@@ -410,7 +414,7 @@ document.addEventListener('change', e => {
   const p = e.target.dataset?.precio;
   if (p != null && entero(e.target.value)) { state.r.comparables[+p].precio = entero(e.target.value); render(); save(); }
 });
-$('ayuda').addEventListener('click', e => { if (e.target.id === 'ay-otra') traerAyuda(); });
+$('ayuda').addEventListener('click', e => { if (e.target.id === 'ay-otra') traerAyuda(true); });
 $('a-add').addEventListener('click', () => {
   const precio = num($('a-precio').value), anio = Math.round(num($('a-anio').value)), km = Math.round(num($('a-km').value));
   const auto = $('auto').value.trim(), qa = Math.round(num($('anio').value)), qk = num($('km').value);
@@ -481,7 +485,7 @@ function start() {
   if (d?.f) FIELDS.forEach(id => { if (id in d.f && $(id)) { const e = $(id), v = e.value; e.value = d.f[id]; if (e.tagName === 'SELECT' && !e.value) e.value = v; } });
   if (d?.s?.r) state = { r: { ...vacio(), ...d.s.r }, q: d.s.q };
   if (state.r?.infoauto.buscando) state.r.infoauto = {};
-  if (state.r?.ayuda?.buscando) traerAyuda();
+  if (state.r?.ayuda?.buscando) traerAyuda(true);
   render(); pintarHist();
 }
 start(); verEstado();
