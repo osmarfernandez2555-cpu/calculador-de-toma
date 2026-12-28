@@ -13,7 +13,6 @@ button:focus-visible,input:focus-visible,select:focus-visible,summary:focus-visi
 .top{background:var(--bg);border-bottom:1px solid #ffffff24}
 .top .band{display:flex;flex-wrap:wrap;gap:12px 20px;align-items:center;padding-block:14px}
 .est{font-size:14px;font-weight:700;background:#24384f;padding:8px 14px;border-radius:99px}
-.tok{display:flex;gap:12px;flex-wrap:wrap;align-items:end}.tok div{flex:1 1 220px}
 .top img{width:150px;height:auto;display:block}
 @media(max-width:560px){.top img{width:112px}h1{font-size:19px;padding-left:14px}}
 .grid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:28px;align-items:start}
