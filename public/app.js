@@ -36,7 +36,7 @@ let state = { r: null, q: null };
 const PERIODO = (d => { d.setDate(d.getDate() - 2); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`; })(new Date());
 if (st.get('cot-periodo', null) !== PERIODO) { st.set('cot-hist', []); st.set('cot-periodo', PERIODO); }
 let hist = st.get('cot-hist', []);
-let busy = null, resumen = '';
+let busy = null;
 
 function msg(t, err) { $('ms').textContent = t; $('ms').className = 'msg' + (err ? ' err' : ''); }
 
@@ -120,7 +120,7 @@ function render() {
         + fila('Posición venta', '08, firmas, verificación, gestor', resta(c.pos))
         + (c.manual ? fila('Precio cargado a mano', `El calculado era ${fmt(c.calc)}`, fmt(c.manual)) : '') : ''}
     </tbody></table>
-    ${hay ? `<div class="act"><button class="go" id="sv-of" type="button">Guardar oferta enviada</button><button class="gh" id="sv" type="button">Guardar</button><button class="gh" id="cp" type="button">Copiar cuenta interna</button>${DESDE_PERITAJE && c.ia ? '<button class="go" id="cperi" type="button">Copiar para el peritaje</button>' : ''}</div>
+    ${hay ? `<div class="act"><button class="go" id="sv-of" type="button">Guardar en AppSheet</button><button class="gh" id="sv" type="button">Guardar en histórico</button>${DESDE_PERITAJE && c.ia ? '<button class="go" id="cperi" type="button">Copiar para el peritaje</button>' : ''}</div>
     <div class="msg" id="m2"></div>` : ''}`;
   if (foco != null && $('pct')) { $('pct').focus(); $('pct').setSelectionRange(foco, foco); }
 
@@ -160,16 +160,6 @@ function render() {
   }).join('');
   $('dolar-f').textContent = r.dolar?.fuente ? `Dólar ${r.dolar.tipo || ''}: ${fmt(r.dolar.valor)}${r.dolar.fecha ? ` (${r.dolar.fecha})` : ''}.` : '';
 
-  resumen = isFinite(c.of)
-    ? [`CUENTA INTERNA TUTU`, `${titulo} · ${kmf(num(q.km))}`,
-       isFinite(c.mercado) ? `Precio de mercado en Mercado Libre (tercio más barato de ${c.ok.length} avisos${ft ? '; ' + ft : ''}): ${fmt(c.mercado)}` : 'Precio de mercado: falta traer los avisos',
-       c.ri ? `InfoAuto: ${fmt(c.ia)}` : '',
-       `Valor de toma del mercado (${deToma(c)}): ${fmt(c.base)}`,
-       c.rep ? `Arreglos: −${fmt(c.rep)}` : '',
-       `Pulido y limpieza: −${fmt(c.pul)}`, `Posición venta: −${fmt(c.pos)}`,
-       c.manual ? `Calculado: ${fmt(c.calc)}` : '',
-       `PRECIO TUTU: ${fmt(c.of)}`, `Sujeto a peritaje.`].filter(Boolean).join('\n')
-    : '';
   $('aviso-p').textContent = c.manual && isFinite(c.calc) ? (c.manual > c.calc ? `Ojo: es ${fmt(c.manual - c.calc)} más que lo calculado.` : `Es ${fmt(c.calc - c.manual)} menos que lo calculado.`) : '';
   informe(c, titulo, q);
   state.c = c;
@@ -522,7 +512,7 @@ function guardarHist() {
 }
 $('cuerpo').addEventListener('click', async e => {
   if (e.target.id === 'pct-v') { delete state.r.pct; render(); save(); return; }
-  if (e.target.id === 'sv' && state.c && isFinite(state.c.of)) { guardarHist(); $('m2').textContent = 'Guardado en el historial.'; }
+  if (e.target.id === 'sv' && state.c && isFinite(state.c.of)) { guardarHist(); $('m2').textContent = 'Guardado en el histórico de esta página.'; }
   if (e.target.id === 'sv-of' && state.c && isFinite(state.c.of)) {
     const b = e.target, c = state.c, q = state.q; if (b.disabled) return;
     const aviso = t => { if ($('m2')) $('m2').textContent = t; };
@@ -532,8 +522,8 @@ $('cuerpo').addEventListener('click', async e => {
         toma: c.manual ? null : c.base, pct: c.manual ? null : c.pct ?? c.sug, aMano: c.pct != null, gastos: c.manual ? null : c.rep + c.pul + c.pos, dominio: $('dom').value, cliente: $('cli').value }) });
       if (r.error) throw new Error(r.error);
       const sin = /^SIN PATENTE/.test(r.clave) ? ' Quedó sin patente: si la tenés, cargala abajo en Dominio y tocá de nuevo.' : '';
-      aviso((r.repetida ? 'Esta oferta ya estaba en el Calculador histórico.' : r.completada ? 'Oferta completada en el Calculador histórico.' : 'Guardada en el Calculador histórico como OFERTA ENVIADA.') + sin);
-    } catch (x) { aviso(`Quedó en tu historial, pero no en el Calculador histórico: ${x.message}`); }
+      aviso((r.repetida ? 'Esta oferta ya estaba guardada en AppSheet.' : r.completada ? 'Oferta completada en AppSheet.' : 'Guardada en AppSheet como OFERTA ENVIADA.') + sin);
+    } catch (x) { aviso(`Quedó en el histórico de esta página, pero no en AppSheet: ${x.message}`); }
     b.disabled = false;
   }
   if (e.target.id === 'cperi') {
@@ -541,10 +531,6 @@ $('cuerpo').addEventListener('click', async e => {
     const i = state.r.infoauto, v = (i.versiones || []).find(x => x.codia === i.codia), c = state.c;
     const t = `Cotización Tutu Automotores\n${v ? v.nombre : state.q.auto} ${state.q.anio}\nKilometraje: ${Math.round(state.q.km).toLocaleString('es-AR')} km\nPrecio InfoAuto: ${fmt(c.ia)}${isFinite(c.mercado) ? `\nPrecio de mercado: ${fmt(c.mercado)}` : ''}\nOFERTA DE TOMA: ${fmt(c.of)}`;
     try { await navigator.clipboard.writeText(t); $('m2').textContent = 'Copiado. Volvé a Peritajes y pegalo en «Pegá el resumen del cotizador».'; }
-    catch (err) { $('m2').textContent = 'No se pudo copiar.'; }
-  }
-  if (e.target.id === 'cp') {
-    try { await navigator.clipboard.writeText(resumen); $('m2').textContent = 'Cuenta interna copiada. Es para Tutu, no para el cliente.'; }
     catch (err) { $('m2').textContent = 'No se pudo copiar.'; }
   }
 });
