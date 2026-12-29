@@ -95,3 +95,7 @@ Respuesta:
 Si la versión no está consultada y no mandás `gastarConsulta: true`, responde `necesitaConsulta: true` sin gastar nada. Con `q`, usa la primera versión que coincide y devuelve las otras en `alternativas`.
 
 Al copiar una página de Mercado Libre, el texto no trae los filtros aplicados. Se leen de los links «Saltar a…» del HTML copiado y, si faltan, de la dirección con que se abrió la búsqueda (`Filtros.deDireccion`).
+
+### % de toma por cotización
+
+El renglón «Valor de toma del mercado» trae el % sugerido por la regla y se puede escribir otro para esa cotización. No cambia la regla ni `/api/cotizar`. Por ahora lo ve solo el usuario principal de los accesos (`cambiaPct` en `GET /api/yo`).

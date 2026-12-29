@@ -123,3 +123,6 @@ tr.toma td{font-weight:700}
 
 .falta .paso{margin:8px 0 0;font-weight:700}.falta .paso:empty{display:none}
 .falta .aca{width:100%;margin-top:8px;min-height:48px;height:48px;resize:none;background:#fff;color:#1b2333;border:1px dashed #a07a3c;border-radius:10px;padding:12px}.falta .aca::placeholder{color:#6b3a00;opacity:1}
+.pct{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin:4px 0;font-size:16px;color:#1b2333}.pct label{margin:0;font:inherit;color:inherit}
+.pct input{width:72px;min-height:44px;padding:6px 8px;text-align:center;font-weight:700;background:#fff;color:#1b2333;border:2px solid var(--az2);border-radius:8px}
+.pct button{min-height:44px;background:none;border:0;color:var(--az2);font-weight:700;text-decoration:underline;cursor:pointer;padding:0 6px}

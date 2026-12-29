@@ -49,6 +49,7 @@ function notaDolar(c) {
   const n = c.ok.filter(x => x.moneda === 'USD').length, d = num($('dolar').value), o = state.r?.dolar || {}; if (!n || !d) return '';
   return `. ${n} en dólares, a ${fmt(d)} (${Math.round(o.valor) === d ? [o.tipo, o.fecha].filter(Boolean).join(', ') : 'cargado a mano'})`;
 }
+let CAMBIA_PCT = false; // lo dice el servidor según quién entró
 function lista() {
   const r = state.r; if (!r) return [];
   const dol = num($('dolar').value), km = num(state.q?.km), anio = num(state.q?.anio), f = Filtros.delAuto(state.q?.auto, version(), { caja: $('f-caja').value, trac: $('f-trac').value });
@@ -74,21 +75,28 @@ function calcular() {
   const ri = ia > 0 ? PREC.find(x => ia <= x.max) : null, rk = PORKM.find(x => num(state.q?.km) <= x.max);
   const pInfo = ri ? ri.p + rk.p : 0, porInfo = ri ? ia - Math.round(ia * ri.p / 100) - Math.round(ia * rk.p / 100) : NaN;
   const porMercado = isFinite(mercado) ? mercado - dP : NaN;
-  const deInfo = isFinite(porInfo) && !(porMercado <= porInfo), base = deInfo ? porInfo : porMercado;
+  const deInfo = isFinite(porInfo) && !(porMercado <= porInfo);
+  // El % se puede cambiar en cada cotización; vale mientras el valor siga saliendo del mismo dato (InfoAuto o mercado).
+  const sug = deInfo ? pInfo : rp ? rp.p : 0, m = state.r?.pct, pct = CAMBIA_PCT && m && m.de === (deInfo ? 'info' : 'mercado') && m.v !== sug ? m.v : null;
+  const base = pct == null ? (deInfo ? porInfo : porMercado) : Math.round((deInfo ? ia : mercado) * (1 - pct / 100));
   const pul = Math.max(num($('pul').value), MIN_GASTO), pos = Math.max(num($('pos').value), MIN_GASTO);
   const calc = isFinite(base) ? Math.max(base - rep - pul - pos, 0) : NaN;
   const manual = num($('ptutu').value), of = isFinite(calc) && manual ? manual : calc;
-  return { all, ok, anios, cut, mid, tercio, extremos, mercado, rp, dP, rep, pul, pos, ia, ri, rk, pInfo, porInfo, deInfo, porMercado, base, calc, manual, of };
+  return { all, ok, anios, cut, mid, tercio, extremos, mercado, rp, dP, rep, pul, pos, ia, ri, rk, pInfo, porInfo, deInfo, porMercado, sug, pct, base, calc, manual, of };
 }
 
 // ===== pintar =====
 // De dónde sale el valor de toma: el menor entre InfoAuto y el mercado, cada uno con su descuento.
-const deToma = c => c.deInfo ? `InfoAuto −${c.pInfo}%: ${c.ri.p}% por precio y ${c.rk.p}% por km` : `Precio de mercado −${c.rp.p}%`;
+const pc = v => String(v).replace('.', ',');
+const deToma = c => c.pct != null ? `${c.deInfo ? 'InfoAuto' : 'Precio de mercado'} −${pc(c.pct)}%, cambiado a mano; el sugerido es ${c.sug}%` : c.deInfo ? `InfoAuto −${c.pInfo}%: ${c.ri.p}% por precio y ${c.rk.p}% por km` : `Precio de mercado −${c.rp.p}%`;
+// El mismo renglón, con el % para escribir encima.
+const pctEditable = c => `<span class="pct"><label for="pct">${c.deInfo ? 'InfoAuto' : 'Precio de mercado'} menos</label><input type="text" id="pct" inputmode="decimal" maxlength="5" autocomplete="off" value="${esc(state.r.pct?.txt != null && state.r.pct.de === (c.deInfo ? 'info' : 'mercado') ? state.r.pct.txt : pc(c.sug))}">%${c.pct != null ? `<button type="button" id="pct-v">Volver a ${c.sug}%</button>` : ''}</span>${c.pct == null ? (c.deInfo ? `Sugerido: ${c.ri.p}% por precio y ${c.rk.p}% por km` : 'Sugerido por precio') : ''}`;
 function reglas(c) {
   const filas = (l, r) => l.map(x => `<tr${x === r ? ' class="hot"' : ''}><td>${x.t}</td><td class="num">−${x.p}%</td></tr>`).join('');
   $('rp').innerHTML = filas(PREC, c && (c.deInfo ? c.ri : c.rp)); $('rk').innerHTML = filas(PORKM, c?.ri && c.rk);
 }
 function render() {
+  const foco = document.activeElement?.id === 'pct' ? $('pct').selectionStart : null;
   const r = state.r, q = state.q || {};
   $('c-pq').hidden = $('aj').hidden = $('s-traer').hidden = $('detalle').hidden = !r; tarjetaInfoauto(); links(); ayuda();
   if (!r) { reglas(null); $('s-inf').hidden = true; return; }
@@ -106,7 +114,7 @@ function render() {
     <table><tbody>
       ${fila('Valor de InfoAuto', c.ia > 0 || r.infoauto.buscando ? '' : 'Falta: sin este dato el valor sale solo del mercado', c.ia > 0 ? fmt(c.ia) : 'Sin dato', 'toma')}
       ${fila('Precio de mercado (Mercado Libre)', isFinite(c.mercado) ? `Tercio más barato de ${c.ok.length} avisos ${c.anios.length > 1 ? `de ${c.anios[0]} a ${c.anios.at(-1)}` : `de ${c.anios[0]}`}, sin el más barato ni el más caro${ft ? '. Solo ' + esc(ft) : ''}${esc(notaDolar(c))}` : c.ok.length ? `Avisos parecidos: ${c.ok.length}. Hacen falta ${MINIMO}` : 'Faltan los avisos', isFinite(c.mercado) ? fmt(c.mercado) : 'Falta', 'toma')}
-      ${hay ? fila('Valor de toma del mercado', deToma(c), fmt(c.base), 'toma')
+      ${hay ? fila('Valor de toma del mercado', CAMBIA_PCT ? pctEditable(c) : deToma(c), fmt(c.base), 'toma')
         + fila('Arreglos que vio el perito', '', resta(c.rep))
         + fila('Pulido, abrillantado y limpieza de interior', '', resta(c.pul))
         + fila('Posición venta', '08, firmas, verificación, gestor', resta(c.pos))
@@ -114,6 +122,7 @@ function render() {
     </tbody></table>
     ${hay ? `<div class="act"><button class="go" id="sv" type="button">Guardar</button><button class="gh" id="cp" type="button">Copiar cuenta interna</button>${DESDE_PERITAJE && c.ia ? '<button class="go" id="cperi" type="button">Copiar para el peritaje</button>' : ''}</div>
     <div class="msg" id="m2"></div>` : ''}`;
+  if (foco != null && $('pct')) { $('pct').focus(); $('pct').setSelectionRange(foco, foco); }
 
   // cómo se calculó
   const pq = [];
@@ -122,7 +131,7 @@ function render() {
     pq.push(`Precio de mercado menos ${c.rp.p}%: ${esc(fmt(c.porMercado))}.`);
   }
   if (c.ri) pq.push(`InfoAuto menos ${c.pInfo}% (${c.ri.p}% por precio y ${c.rk.p}% por km): ${esc(fmt(c.porInfo))}.`);
-  if (isFinite(c.base)) pq.push(`<b class="hl">Valor de toma: ${esc(fmt(c.base))}.</b> ${c.ri && isFinite(c.mercado) ? 'Es el menor de los dos.' : `Sale solo de ${c.ri ? 'InfoAuto, porque faltan avisos' : 'Mercado Libre, porque falta InfoAuto'}.`}`);
+  if (isFinite(c.base)) pq.push(`<b class="hl">Valor de toma: ${esc(fmt(c.base))}.</b> ${c.pct != null ? `Con el ${pc(c.pct)}% que cargaste a mano, en lugar del ${c.sug}% sugerido.` : c.ri && isFinite(c.mercado) ? 'Es el menor de los dos.' : `Sale solo de ${c.ri ? 'InfoAuto, porque faltan avisos' : 'Mercado Libre, porque falta InfoAuto'}.`}`);
   if (isFinite(c.calc)) pq.push(`Menos arreglos y gastos (${esc(fmt(c.rep + c.pul + c.pos))}): <b class="hl">${esc(fmt(c.calc))}</b>.`);
   $('porque').innerHTML = pq.map(t => `<li>${t}</li>`).join('');
 
@@ -427,6 +436,7 @@ async function cotizar(e) {
   const mismo = state.r && state.q?.auto === auto && state.q?.anio === anio;
   $('m-pega').textContent = '';
   if (!mismo) { if (state.q) autoNuevo(); state = { r: vacio(), q: null }; }
+  else if (state.q.km !== km) delete state.r.pct;
   state.q = { auto, anio, km };
   busy = true; $('go').disabled = true; msg('Buscando el precio de InfoAuto…');
   try { if (mismo && state.r.infoauto.valor) render(); else await completar(); }
@@ -440,14 +450,25 @@ async function cotizar(e) {
 $('f').addEventListener('submit', cotizar);
 $('c-ia').addEventListener('click', e => {
   const b = e.target.closest('button'); if (!b) return;
-  if (b.dataset.codia) $('f-caja').value = $('f-trac').value = '';
+  if (b.dataset.codia) { $('f-caja').value = $('f-trac').value = ''; delete state.r.pct; }
   $('m-pega').textContent = '';
   traerInfoauto(b.dataset.gastar ? { codia: b.dataset.gastar, gastar: true } : { codia: b.dataset.codia });
 });
 document.addEventListener('input', e => {
+  if (e.target.id === 'pct') {
+    const t = e.target.value.replace(/[^\d.,]/g, '').replace('.', ','), v = t === '' ? NaN : Number(t.replace(',', '.'));
+    state.r.pct = { txt: t, v: v >= 0 && v <= 90 ? v : state.c.sug, de: state.c.deInfo ? 'info' : 'mercado' };
+    render(); return save();
+  }
   if (['km', 'a-km', 'a-precio', 'rep', 'dolar', 'infoauto', 'pul', 'pos', 'ptutu'].includes(e.target.id)) { const v = Number(e.target.value.replace(/\D/g, '')); e.target.value = v ? v.toLocaleString('es-AR') : ''; }
   if (['rep', 'dolar', 'infoauto', 'pul', 'pos', 'ptutu', 'cli', 'dom', 'f-caja', 'f-trac'].includes(e.target.id)) render(); else links();
   save();
+});
+// Al salir del %, si quedó vacío o fuera de 0 a 90, vuelve a verse el que se está usando.
+document.addEventListener('focusout', e => {
+  if (e.target.id !== 'pct' || !e.target.isConnected || !state.c) return;
+  if (state.c.pct == null) delete state.r.pct;
+  e.target.value = pc(state.c.pct ?? state.c.sug); save();
 });
 document.addEventListener('change', e => {
   const i = e.target.dataset?.i;
@@ -494,6 +515,7 @@ $('pdf').addEventListener('click', async () => {
   } catch (e) { $('m-inf').textContent = 'No se descargó el PDF. Podés usar «Copiar para WhatsApp».'; }
 });
 $('cuerpo').addEventListener('click', async e => {
+  if (e.target.id === 'pct-v') { delete state.r.pct; render(); save(); return; }
   if (e.target.id === 'sv' && state.c && isFinite(state.c.of)) {
     const d = new Date();
     hist.unshift({ auto: $('au').textContent, km: num(state.q?.km), pm: state.c.mercado, pi: state.c.ia, of: state.c.of, f: d.toLocaleDateString('es-AR') + ' ' + d.toLocaleTimeString('es-AR', { hour: '2-digit', minute: '2-digit' }) });
@@ -582,6 +604,7 @@ document.addEventListener('click', async e => {
 
 const traido = deBoton();
 start(); verEstado();
+api('/api/yo').then(d => { CAMBIA_PCT = !!d.cambiaPct; if (CAMBIA_PCT && state.r) render(); });
 if (traido) recibir(traido);
 addEventListener('hashchange', () => { const l = deBoton(); if (l) recibir(l); });
 
