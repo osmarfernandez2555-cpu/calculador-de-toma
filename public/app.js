@@ -11,7 +11,14 @@ const MIN_GASTO = 300000;              // mínimo de pulido y limpieza, y mínim
 const TOL_KM = 20000;                  // avisos parecidos: mismo año y ± 20.000 km. Si son pocos, ± 1 año
 const MINIMO = 5;                      // avisos que hacen falta para calcular el valor de Mercado Libre
 const PUNTA = 1;                       // avisos que se sacan de cada punta: el más barato y el más caro
-const AGENCIA = { min: 25, max: 30 };  // una agencia común toma entre 25 % y 30 % menos que InfoAuto
+// Sobre InfoAuto se suma el descuento por km al de precio. Es la misma regla que usa /api/cotizar (REGLAS, en server.js).
+const PORKM = [
+  { max: 49999, p: 0, t: 'Menos de 50.000 km' },
+  { max: 100000, p: 1, t: 'De 50.000 a 100.000 km' },
+  { max: 150000, p: 2, t: 'De 100.001 a 150.000 km' },
+  { max: 240000, p: 3, t: 'De 150.001 a 240.000 km' },
+  { max: Infinity, p: 4, t: 'Más de 240.000 km' }
+];
 
 // ===== utilidades =====
 const num = v => { const s = String(v ?? '').trim().replace(/\$|\s|US/gi, ''); if (!s) return 0; const t = s.includes(',') ? s.replace(/\./g, '').replace(',', '.') : (/^\d{1,3}(\.\d{3})+$/.test(s) ? s.replace(/\./g, '') : s); return parseFloat(t) || 0; };
@@ -59,21 +66,22 @@ function calcular() {
   const rp = isFinite(mercado) ? PREC.find(x => mercado <= x.max) : null;
   const dP = rp ? mercado * rp.p / 100 : 0, rep = num($('rep').value);
   const ia = num(state.r?.infoauto?.valor) || num($('infoauto').value);
-  const ag = ia > 0 ? { lo: ia * (1 - AGENCIA.max / 100), hi: ia * (1 - AGENCIA.min / 100) } : null;
+  const ri = ia > 0 ? PREC.find(x => ia <= x.max) : null, rk = PORKM.find(x => num(state.q?.km) <= x.max);
+  const pInfo = ri ? ri.p + rk.p : 0, porInfo = ri ? ia - Math.round(ia * ri.p / 100) - Math.round(ia * rk.p / 100) : NaN;
   const porMercado = isFinite(mercado) ? mercado - dP : NaN;
-  let base = porMercado, tope = false;
-  if (ag && (!isFinite(base) || base > ag.hi)) { tope = isFinite(base); base = ag.hi; }
+  const deInfo = isFinite(porInfo) && !(porMercado <= porInfo), base = deInfo ? porInfo : porMercado;
   const pul = Math.max(num($('pul').value), MIN_GASTO), pos = Math.max(num($('pos').value), MIN_GASTO);
   const calc = isFinite(base) ? Math.max(base - rep - pul - pos, 0) : NaN;
   const manual = num($('ptutu').value), of = isFinite(calc) && manual ? manual : calc;
-  return { all, ok, anios, cut, mid, tercio, extremos, mercado, rp, dP, rep, pul, pos, ia, ag, porMercado, base, tope, calc, manual, of };
+  return { all, ok, anios, cut, mid, tercio, extremos, mercado, rp, dP, rep, pul, pos, ia, ri, rk, pInfo, porInfo, deInfo, porMercado, base, calc, manual, of };
 }
 
 // ===== pintar =====
-// De dónde sale el precio de toma: el menor entre el mercado con su descuento e InfoAuto con el suyo.
-const deToma = c => c.tope || !isFinite(c.mercado) ? `InfoAuto −${AGENCIA.min}%` : `Precio de mercado −${c.rp.p}%`;
+// De dónde sale el valor de toma: el menor entre InfoAuto y el mercado, cada uno con su descuento.
+const deToma = c => c.deInfo ? `InfoAuto −${c.pInfo}%: ${c.ri.p}% por precio y ${c.rk.p}% por km` : `Precio de mercado −${c.rp.p}%`;
 function reglas(c) {
-  $('rp').innerHTML = PREC.map(r => `<tr${c && c.rp === r ? ' class="hot"' : ''}><td>${r.t}</td><td class="num">−${r.p}%</td></tr>`).join('');
+  const filas = (l, r) => l.map(x => `<tr${x === r ? ' class="hot"' : ''}><td>${x.t}</td><td class="num">−${x.p}%</td></tr>`).join('');
+  $('rp').innerHTML = filas(PREC, c && (c.deInfo ? c.ri : c.rp)); $('rk').innerHTML = filas(PORKM, c?.ri && c.rk);
 }
 function render() {
   const r = state.r, q = state.q || {};
@@ -89,9 +97,9 @@ function render() {
   const fila = (a, sub, b, k = '') => `<tr class="${k}"><td>${a}${sub ? `<span class="sub">${sub}</span>` : ''}</td><td class="num">${b}</td></tr>`;
   $('cuerpo').innerHTML = `
     ${hay ? `<div class="big num">${fmt(c.of)}</div><p class="sujeto">Precio sujeto a peritaje</p>` : `<p class="empty">${r.infoauto.buscando ? 'Buscando InfoAuto…' : 'Falta el precio de InfoAuto o los avisos de Mercado Libre para recomendar un precio.'}</p>`}
-    ${isFinite(c.mercado) || r.infoauto.buscando ? '' : `<div class="falta"><b>Falta el precio de mercado.</b> ${hay ? 'Por ahora el recomendado sale solo de InfoAuto.' : ''}<a class="go" id="l-falta" target="_blank" rel="noopener" href="${esc($('l-ml').href)}">${esc($('l-ml').textContent)}</a><span class="small">${$('con-boton').hidden ? 'Copiá la página y pegala en «Traé el precio de mercado».' : 'Ahí tocá «Traer a TUTU» y vuelve con el precio.'}</span></div>`}
+    ${isFinite(c.mercado) || r.infoauto.buscando ? '' : `<div class="falta"><b>Falta el precio de mercado.</b> ${hay ? 'Por ahora el recomendado sale solo de InfoAuto.' : ''}<a class="go" id="l-falta" target="_blank" rel="noopener" href="${esc($('l-ml').href)}">${esc($('l-ml').textContent)}</a><span class="small">En esa página apretá Ctrl + A y Ctrl + C. Después volvé y tocá:</span><button class="gh" type="button" data-pegar>Pegar y calcular</button></div>`}
     <table><tbody>
-      ${fila('Valor de InfoAuto', c.ia > 0 || r.infoauto.buscando ? '' : 'Sin este dato no se aplica el tope de InfoAuto −25%', c.ia > 0 ? fmt(c.ia) : 'Sin dato', 'toma')}
+      ${fila('Valor de InfoAuto', c.ia > 0 || r.infoauto.buscando ? '' : 'Falta: sin este dato el valor sale solo del mercado', c.ia > 0 ? fmt(c.ia) : 'Sin dato', 'toma')}
       ${fila('Precio de mercado (Mercado Libre)', isFinite(c.mercado) ? `Tercio más barato de ${c.ok.length} avisos ${c.anios.length > 1 ? `de ${c.anios[0]} a ${c.anios.at(-1)}` : `de ${c.anios[0]}`}, sin el más barato ni el más caro${ft ? '. Solo ' + esc(ft) : ''}` : c.ok.length ? `Avisos parecidos: ${c.ok.length}. Hacen falta ${MINIMO}` : 'Faltan los avisos', isFinite(c.mercado) ? fmt(c.mercado) : 'Falta', 'toma')}
       ${hay ? fila('Valor de toma del mercado', deToma(c), fmt(c.base), 'toma')
         + fila('Arreglos que vio el perito', '', resta(c.rep))
@@ -108,8 +116,8 @@ function render() {
     pq.push(`<b class="hl">Precio de mercado: ${esc(fmt(c.mercado))}.</b> De ${c.ok.length} avisos parecidos${ft ? ` (${esc(ft)})` : ''} saqué el más barato y el más caro, y promedié el tercio más barato: ${c.tercio.length} ${c.tercio.length > 1 ? 'autos' : 'auto'}, de ${esc(fmt(c.tercio[0].ars))} a ${esc(fmt(c.tercio[c.tercio.length - 1].ars))}.`);
     pq.push(`Precio de mercado menos ${c.rp.p}%: ${esc(fmt(c.porMercado))}.`);
   }
-  if (c.ag) pq.push(`InfoAuto menos ${AGENCIA.min}%, lo que pagaría una agencia común: ${esc(fmt(c.ag.hi))}.`);
-  if (isFinite(c.base)) pq.push(`<b class="hl">Valor de toma: ${esc(fmt(c.base))}.</b> ${c.ag && isFinite(c.mercado) ? 'Es el menor de los dos.' : `Sale solo de ${c.ag ? 'InfoAuto, porque faltan avisos' : 'Mercado Libre, porque falta InfoAuto'}.`}`);
+  if (c.ri) pq.push(`InfoAuto menos ${c.pInfo}% (${c.ri.p}% por precio y ${c.rk.p}% por km): ${esc(fmt(c.porInfo))}.`);
+  if (isFinite(c.base)) pq.push(`<b class="hl">Valor de toma: ${esc(fmt(c.base))}.</b> ${c.ri && isFinite(c.mercado) ? 'Es el menor de los dos.' : `Sale solo de ${c.ri ? 'InfoAuto, porque faltan avisos' : 'Mercado Libre, porque falta InfoAuto'}.`}`);
   if (isFinite(c.calc)) pq.push(`Menos arreglos y gastos (${esc(fmt(c.rep + c.pul + c.pos))}): <b class="hl">${esc(fmt(c.calc))}</b>.`);
   $('porque').innerHTML = pq.map(t => `<li>${t}</li>`).join('');
 
@@ -141,7 +149,7 @@ function render() {
   resumen = isFinite(c.of)
     ? [`CUENTA INTERNA TUTU`, `${titulo} · ${kmf(num(q.km))}`,
        isFinite(c.mercado) ? `Precio de mercado en Mercado Libre (tercio más barato de ${c.ok.length} avisos${ft ? '; ' + ft : ''}): ${fmt(c.mercado)}` : 'Precio de mercado: falta traer los avisos',
-       c.ag ? `InfoAuto: ${fmt(c.ia)}` : '',
+       c.ri ? `InfoAuto: ${fmt(c.ia)}` : '',
        `Valor de toma del mercado (${deToma(c)}): ${fmt(c.base)}`,
        c.rep ? `Arreglos: −${fmt(c.rep)}` : '',
        `Pulido y limpieza: −${fmt(c.pul)}`, `Posición venta: −${fmt(c.pos)}`,
@@ -215,7 +223,7 @@ function paso() { const p = state.r?.paso, f = filtros(); return mismoAuto() && 
 function links() {
   const a = $('l-ml'), auto = $('auto').value.trim(), anio = num($('anio').value), km = num($('km').value), n = paso(), mas = n ? 1 : 0, f = filtros(), t = Filtros.texto(f);
   const ok = auto && anio > 1979 && km > 0, hay = state.r ? calcular().ok.length : 0;
-  $('h-ml').textContent = hay >= MINIMO ? `Mercado Libre: ${hay} avisos cargados` : 'Traé el precio de mercado';
+  $('h-ml').textContent = hay >= MINIMO ? `Mercado Libre: ${hay} avisos cargados` : 'Pegar un link o la página a mano';
   $('f-txt').textContent = t ? ` (${t})` : '';
   a.classList.toggle('off', !ok); if (!ok) return a.removeAttribute('href');
   const suyo = mismoAuto() && !mas && safeUrl(state.r?.link);
@@ -244,7 +252,7 @@ function leerML(L) {
 }
 // Mercado Libre no deja que el sistema lea sus páginas: de un link se aprovecha lo que dice la dirección.
 function pegarLink(u) {
-  const di = (t, err) => { $('m-pega').textContent = t; $('m-pega').className = 'msg' + (err ? ' err' : ''); };
+  const di = (t, err) => { $('m-pega').textContent = t; $('m-pega').className = 'msg' + (err ? ' err' : ''); msg(t, err); };
   let url; try { url = new URL(u); } catch (e) { url = null; }
   if (!url || url.protocol !== 'https:' || !/(^|\.)mercadolibre\.com(\.ar)?$/.test(url.hostname)) return di('Ese link no es de Mercado Libre.', true);
   if (!state.r || !mismoAuto()) return di('Primero completá el auto, el año y los km, y tocá «Cotizar».', true);
@@ -271,7 +279,7 @@ function otraVersion() {
 }
 // links: [[texto, dirección]] de la página, para que cada aviso de la lista abra el original.
 function pegar(texto, links) {
-  const di = (t, err) => { $('m-pega').textContent = t; $('m-pega').className = 'msg' + (err ? ' err' : ''); if (!err) msg(t); };
+  const di = (t, err) => { $('m-pega').textContent = t; $('m-pega').className = 'msg' + (err ? ' err' : ''); msg(t, err); };
   const auto = $('auto').value.trim(), anio = Math.round(num($('anio').value)), km = num($('km').value);
   if (!auto || !anio || !km) return di('Primero completá el auto, el año y los km de arriba.', true);
   const L = texto.replace(/[\u200b-\u200f\ufeff]/g, '').replace(/\u00a0/g, ' ').split(/\r?\n/).map(x => x.trim()).filter(Boolean);
@@ -414,7 +422,7 @@ async function cotizar(e) {
   finally { busy = null; $('go').disabled = false; render(); save(); }
   if (llegada) { const l = llegada; llegada = null; return pegar(l.t, l.a); }
   const n = calcular().ok.length;
-  msg(n >= MINIMO ? `Listo: ${n} avisos parecidos.` : 'Ahora traé el precio de mercado, acá abajo.');
+  msg(n >= MINIMO ? `Listo: ${n} avisos parecidos.` : 'Falta el precio de mercado.');
 }
 
 // ===== eventos =====
@@ -515,14 +523,10 @@ function start() {
   render(); pintarHist();
 }
 
-// ===== botón «Traer a TUTU» =====
-// Es un favorito de Chrome: en los resultados de Mercado Libre que la persona ya abrió, lee lo que se ve en pantalla y vuelve al
-// Calculador con eso en la dirección, después del #, que no viaja al servidor. No abre ni recorre páginas por su cuenta.
-// El código queda guardado en cada Chrome: si cambia, los vendedores tienen que volver a arrastrarlo.
-const VIAJE = 'tutu-ml-auto', LLEGO = 'tutu-ml-llego', CON_BOTON = 'tutu-ml-boton';
-const BOTON = `(()=>{if(!/(^|\\.)mercadolibre\\.com\\.ar$/.test(location.hostname)){alert('Usá este botón en los resultados de Mercado Libre.');return}
-const t=document.body.innerText.slice(0,150000),a=[...document.querySelectorAll('a[href*="MLA-"]')].map(x=>[x.innerText.trim(),x.href.split(/[?#]/)[0]]).filter(x=>x[0]).slice(0,150);
-location.href='${location.origin}/#ml='+encodeURIComponent(JSON.stringify({t,a}))})()`;
+// ===== avisos que llegan en la dirección =====
+// El favorito «Traer a TUTU» ya no se ofrece: confundía a los vendedores. Quien lo haya puesto lo puede seguir usando:
+// vuelve con la página de Mercado Libre después del #, que no viaja al servidor.
+const VIAJE = 'tutu-ml-auto', LLEGO = 'tutu-ml-llego';
 let llegada = null; // avisos que llegaron antes de cargar el auto
 function deBoton() {
   if (!location.hash.startsWith('#ml=')) return null;
@@ -531,8 +535,7 @@ function deBoton() {
   return l && typeof l.t === 'string' ? { t: l.t, a: (Array.isArray(l.a) ? l.a : []).filter(x => Array.isArray(x) && typeof x[1] === 'string') } : null;
 }
 function recibir(l) {
-  let v = null; try { v = JSON.parse(localStorage.getItem(VIAJE)); localStorage.setItem(CON_BOTON, '1'); } catch (e) {}
-  pintarBoton();
+  let v = null; try { v = JSON.parse(localStorage.getItem(VIAJE)); } catch (e) {}
   if (!v?.s?.q || Date.now() - v.t > 72e5) { llegada = l; return msg('Tengo los avisos de Mercado Libre. Completá el auto, el año y los km, y tocá «Cotizar».'); }
   FIELDS.forEach(id => { if (id in v.f && $(id)) $(id).value = v.f[id]; });
   state = { r: { ...vacio(), ...v.s.r }, q: v.s.q }; if (v.p) DESDE_PERITAJE = true;
@@ -543,22 +546,21 @@ function recibir(l) {
 }
 // La pestaña del Calculador que quedó abierta detrás recibe los mismos avisos.
 addEventListener('storage', e => {
-  if (e.key === CON_BOTON) pintarBoton();
   if (e.key !== LLEGO || !e.newValue) return;
   const l = JSON.parse(e.newValue); if (l.q?.auto === state.q?.auto && l.q?.anio === state.q?.anio && l.q?.km === state.q?.km) pegar(l.t, l.a);
 });
-function pintarBoton() {
-  let ya = false; try { ya = !!localStorage.getItem(CON_BOTON); } catch (e) {}
-  $('con-boton').hidden = !ya; $('sin-boton').hidden = ya; $('poner').open = !ya; if (state.r) render();
-}
 const viaje = () => { try { localStorage.setItem(VIAJE, JSON.stringify({ ...snap(), p: DESDE_PERITAJE, t: Date.now() })); } catch (e) {} };
 $('l-ml').addEventListener('click', viaje); $('cuerpo').addEventListener('click', e => { if (e.target.id === 'l-falta') viaje(); });
-$('boton').href = 'javascript:' + encodeURIComponent(BOTON);
-$('boton').addEventListener('click', e => { e.preventDefault(); $('m-boton').textContent = 'No se toca: se arrastra con el mouse hasta la barra de favoritos.'; });
-$('boton-ya').addEventListener('click', () => { try { localStorage.setItem(CON_BOTON, '1'); } catch (e) {} pintarBoton(); });
+// «Pegar y calcular»: lee lo copiado cuando la persona toca el botón. Si el navegador no deja, se pega a mano.
+document.addEventListener('click', async e => {
+  if (!e.target.closest('[data-pegar]')) return;
+  let t = ''; try { t = await navigator.clipboard.readText(); } catch (x) {}
+  if (t.trim()) return pegar(t);
+  $('s-traer').open = true; $('m-pega').textContent = 'No pude leer lo copiado. Pegalo en este recuadro con Ctrl + V.'; $('m-pega').className = 'msg err'; $('pega').focus();
+});
 
 const traido = deBoton();
-start(); pintarBoton(); verEstado();
+start(); verEstado();
 if (traido) recibir(traido);
 addEventListener('hashchange', () => { const l = deBoton(); if (l) recibir(l); });
 

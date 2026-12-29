@@ -8,11 +8,12 @@ Están en `public/app.js`, arriba de todo.
 
 - Valor de Mercado Libre: avisos del mismo año y ± 20.000 km (si hay menos de 5, ± 1 año), sin el más barato ni el más caro; promedio del tercio más barato de lo que queda. Hacen falta 5 o más.
 - Filtros (`public/filtros.js`): caja, tracción, puertas, cabina y motor salen de la versión de InfoAuto elegida. La búsqueda se abre con los de caja, tracción y puertas; al volver se descarta el aviso que los contradice o que no dice la caja o la tracción. Si faltan avisos, el botón amplía: ± 1 año y después sin puertas ni tracción. La caja no se saca nunca.
-- Descuento por precio: 25% hasta $15.000.000, 20% hasta $50.000.000 y 15% más arriba.
-- Valor de toma: nunca supera InfoAuto −25%. Sin avisos suficientes, se usa ese precio.
+- Descuento por precio (InfoAuto y mercado): 25% hasta $15.000.000, 20% hasta $50.000.000 y 15% más arriba.
+- Descuento por km, sumado al de precio y solo sobre InfoAuto: 0% hasta 49.999 km, 1% hasta 100.000, 2% hasta 150.000, 3% hasta 240.000 y 4% más arriba. Es la regla original de Tutu, la misma de `/api/cotizar`.
+- Valor de toma: el menor entre InfoAuto y el precio de mercado, cada uno con su descuento.
 - Se restan los arreglos y, como mínimo, $300.000 de pulido y limpieza y $300.000 de posición venta.
 
-Mercado Libre rechaza las lecturas desde el servidor, tanto la página como su API (403, probado el 28/12/2026). Por eso la búsqueda se abre ya filtrada y la página se pega. El botón «Traer a TUTU» es un favorito de Chrome que cada vendedor arrastra a su barra: lee la página de resultados que ya abrió y vuelve al Calculador con los avisos. Si se cambia su código (`BOTON`, en `public/app.js`), hay que volver a arrastrarlo. De un link pegado se usa lo que dice la dirección, sin leer la página.
+Mercado Libre rechaza las lecturas desde el servidor, tanto la página como su API (403, probado el 28/12/2026). Por eso la búsqueda se abre ya filtrada y la página se pega. De un link pegado se usa lo que dice la dirección, sin leer la página.
 
 ## Ayuda para el vendedor
 
@@ -20,7 +21,7 @@ Mercado Libre rechaza las lecturas desde el servidor, tanto la página como su A
 
 ## Reglas de `/api/cotizar`
 
-Son otras: las usa Peritajes, y no cambian lo que muestra esta pantalla. Están en `server.js`, en `REGLAS`.
+Las usa Peritajes. La pantalla aplica los mismos porcentajes sobre InfoAuto (si se cambian acá, cambiarlos también en `public/app.js`), y además compara con el mercado y resta gastos. Están en `server.js`, en `REGLAS`.
 
 - Precio InfoAuto hasta $15.000.000: −25%; hasta $50.000.000: −20%; más: −15%.
 - Kilometraje: menos de 50.000 km 0% · 50.000–100.000 km 1% · 100.001–150.000 km 2% · 150.001–240.000 km 3% · más de 240.000 km 4%
