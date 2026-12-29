@@ -69,7 +69,7 @@ const Filtros = (() => {
   }
   // Por qué un aviso no es de la misma versión ('' si lo es). Si no dice la caja o la tracción, tampoco cuenta: no se sabe qué es.
   function motivo(f, aviso) {
-    const t = leer(aviso.titulo), p = aviso.pag || {}, propio = aviso.origen !== 'pegada';
+    const t = leer(aviso.titulo), p = aviso.pag || {}, propio = aviso.origen !== 'pegada' && aviso.origen !== 'auto';
     const caja = t.caja || p.caja, trac = t.trac || p.trac, ptas = t.puertas || p.puertas, ch = (a, b) => (a <= 3 ? 3 : a) !== (b <= 3 ? 3 : b);
     if (f.caja && caja && caja !== f.caja) return 'otra caja';
     if (f.trac && trac && trac !== f.trac) return 'otra tracción';
