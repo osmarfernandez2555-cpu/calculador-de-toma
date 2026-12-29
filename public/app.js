@@ -120,7 +120,7 @@ function render() {
         + fila('Posición venta', '08, firmas, verificación, gestor', resta(c.pos))
         + (c.manual ? fila('Precio cargado a mano', `El calculado era ${fmt(c.calc)}`, fmt(c.manual)) : '') : ''}
     </tbody></table>
-    ${hay ? `<div class="act"><button class="go" id="sv" type="button">Guardar</button><button class="gh" id="cp" type="button">Copiar cuenta interna</button>${DESDE_PERITAJE && c.ia ? '<button class="go" id="cperi" type="button">Copiar para el peritaje</button>' : ''}</div>
+    ${hay ? `<div class="act"><button class="go" id="sv-of" type="button">Guardar oferta enviada</button><button class="gh" id="sv" type="button">Guardar</button><button class="gh" id="cp" type="button">Copiar cuenta interna</button>${DESDE_PERITAJE && c.ia ? '<button class="go" id="cperi" type="button">Copiar para el peritaje</button>' : ''}</div>
     <div class="msg" id="m2"></div>` : ''}`;
   if (foco != null && $('pct')) { $('pct').focus(); $('pct').setSelectionRange(foco, foco); }
 
@@ -514,12 +514,27 @@ $('pdf').addEventListener('click', async () => {
     $('m-inf').textContent = 'PDF listo.';
   } catch (e) { $('m-inf').textContent = 'No se descargó el PDF. Podés usar «Copiar para WhatsApp».'; }
 });
+function guardarHist() {
+  const c = state.c, d = new Date(), x = { auto: $('au').textContent, km: num(state.q?.km), pm: c.mercado, pi: c.ia, of: c.of }, u = hist[0];
+  if (u && u.auto === x.auto && u.km === x.km && u.of === x.of) return; // la misma cotización no va dos veces
+  hist.unshift({ ...x, f: d.toLocaleDateString('es-AR') + ' ' + d.toLocaleTimeString('es-AR', { hour: '2-digit', minute: '2-digit' }) });
+  hist = hist.slice(0, 100); st.set('cot-hist', hist); pintarHist();
+}
 $('cuerpo').addEventListener('click', async e => {
   if (e.target.id === 'pct-v') { delete state.r.pct; render(); save(); return; }
-  if (e.target.id === 'sv' && state.c && isFinite(state.c.of)) {
-    const d = new Date();
-    hist.unshift({ auto: $('au').textContent, km: num(state.q?.km), pm: state.c.mercado, pi: state.c.ia, of: state.c.of, f: d.toLocaleDateString('es-AR') + ' ' + d.toLocaleTimeString('es-AR', { hour: '2-digit', minute: '2-digit' }) });
-    hist = hist.slice(0, 100); st.set('cot-hist', hist); pintarHist(); $('m2').textContent = 'Guardado en el historial.';
+  if (e.target.id === 'sv' && state.c && isFinite(state.c.of)) { guardarHist(); $('m2').textContent = 'Guardado en el historial.'; }
+  if (e.target.id === 'sv-of' && state.c && isFinite(state.c.of)) {
+    const b = e.target, c = state.c, q = state.q; if (b.disabled) return;
+    const aviso = t => { if ($('m2')) $('m2').textContent = t; };
+    b.disabled = true; aviso('Guardando…'); guardarHist();
+    try {
+      const r = await api('/api/oferta', { method: 'POST', body: JSON.stringify({ auto: q.auto, anio: q.anio, km: num(q.km), oferta: c.of, infoauto: c.ia || null, mercado: isFinite(c.mercado) ? c.mercado : null,
+        toma: c.manual ? null : c.base, pct: c.manual ? null : c.pct ?? c.sug, aMano: c.pct != null, gastos: c.manual ? null : c.rep + c.pul + c.pos, dominio: $('dom').value, cliente: $('cli').value }) });
+      if (r.error) throw new Error(r.error);
+      const sin = /^SIN PATENTE/.test(r.clave) ? ' Quedó sin patente: si la tenés, cargala abajo en Dominio y tocá de nuevo.' : '';
+      aviso((r.repetida ? 'Esta oferta ya estaba en el Calculador histórico.' : r.completada ? 'Oferta completada en el Calculador histórico.' : 'Guardada en el Calculador histórico como OFERTA ENVIADA.') + sin);
+    } catch (x) { aviso(`Quedó en tu historial, pero no en el Calculador histórico: ${x.message}`); }
+    b.disabled = false;
   }
   if (e.target.id === 'cperi') {
     // Peritajes lee este texto: necesita estas líneas tal cual (Cotización Tutu, versión, Kilometraje, Precio InfoAuto, OFERTA DE TOMA).
