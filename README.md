@@ -98,4 +98,4 @@ Al copiar una página de Mercado Libre, el texto no trae los filtros aplicados. 
 
 ### % de toma por cotización
 
-El renglón «Valor de toma del mercado» trae el % sugerido por la regla y se puede escribir otro para esa cotización. No cambia la regla ni `/api/cotizar`. Por ahora lo ve solo el usuario principal de los accesos (`cambiaPct` en `GET /api/yo`).
+El renglón «Valor de toma del mercado» trae el % sugerido por la regla y se puede escribir otro para esa cotización. No cambia la regla ni `/api/cotizar`. Lo puede usar todo el que entra con su mail (`cambiaPct` en `GET /api/yo`).
