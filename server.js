@@ -271,6 +271,19 @@ app.post('/api/consejos', auth, h(async req => {
   return j;
 }));
 
+// POST /api/oferta: deja la oferta que se le mandó al cliente en CALCULADOR HISTORICO de APPSHEET ERP TUTU, con la llave de la persona.
+// Repetirlo es seguro: el panel reconoce la misma oferta y no la duplica.
+app.post('/api/oferta', auth, h(async req => {
+  const llave = (/(?:^|;\s*)sesion=([^;]+)/.exec(req.headers.cookie || '') || [])[1];
+  if (!llave) throw err('Entrá con tu mail para guardar la oferta.', 403);
+  const b = req.body || {}, d = {};
+  for (const k of ['auto', 'anio', 'km', 'oferta', 'infoauto', 'mercado', 'toma', 'pct', 'aMano', 'gastos', 'dominio', 'cliente']) d[k] = b[k];
+  const r = await fetch(PANEL + '/api/entrar/oferta', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ ...d, llave }), signal: AbortSignal.timeout(30000) }).catch(() => null);
+  const j = r && await r.json().catch(() => null);
+  if (!r || !r.ok || !j) throw err((j && j.error) || 'la app no respondió. Probá de nuevo.', 502);
+  return j;
+}));
+
 // GET /api/buscar?q=208 allure 2017&pagina=0   (gratis)
 app.get('/api/buscar', auth, h(async req => buscarVersiones(req.query.q || '', Number(req.query.pagina) || 0)));
 
