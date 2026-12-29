@@ -230,8 +230,8 @@ function auth(req, res, next) {
   if (APP_TOKEN && (req.get('x-api-key') || req.query.token) === APP_TOKEN) return next();
   res.status(401).json({ ok: false, error: 'Entrá con tu mail', necesitaToken: true });
 }
-// cambiaPct: por ahora, el % de toma lo cambia solo la dirección (usuario principal de los accesos).
-app.get('/api/yo', (req, res) => res.json({ ok: true, nombre: req.persona ? req.persona.nombre : null, cambiaPct: !!(req.persona && req.persona.principal) }));
+// cambiaPct: el % de toma lo puede cambiar todo el que entra con su mail (Adrian, 29/12/2026).
+app.get('/api/yo', (req, res) => res.json({ ok: true, nombre: req.persona ? req.persona.nombre : null, cambiaPct: !!req.persona }));
 app.get(['/', '/index.html'], (req, res, next) => {
   res.set('cache-control', 'no-store');
   ingreso.persona(req).then(p => (p ? next() : res.redirect('/entrar?ir=' + encodeURIComponent(req.originalUrl))),
