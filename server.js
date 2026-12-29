@@ -271,6 +271,17 @@ app.post('/api/consejos', auth, h(async req => {
   return j;
 }));
 
+// POST /api/mercado { auto, version, detalle, anio, km }: avisos de Mercado Libre que encuentra la IA de TUTU buscando en internet.
+app.post('/api/mercado', auth, h(async req => {
+  const llave = (/(?:^|;\s*)sesion=([^;]+)/.exec(req.headers.cookie || '') || [])[1];
+  if (!llave) throw err('Entrá con tu mail para buscar en Mercado Libre.', 403);
+  const { auto, version, detalle, anio, km } = req.body || {};
+  const r = await fetch(PANEL + '/api/entrar/mercado', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ llave, auto, version, detalle, anio, km }), signal: AbortSignal.timeout(170000) }).catch(() => null);
+  const j = r && await r.json().catch(() => null);
+  if (!r || !r.ok || !j) throw err((j && j.error) || 'No pude buscar en Mercado Libre.', 502);
+  return j;
+}));
+
 // POST /api/oferta: deja la oferta que se le mandó al cliente en CALCULADOR HISTORICO de APPSHEET ERP TUTU, con la llave de la persona.
 // Repetirlo es seguro: el panel reconoce la misma oferta y no la duplica.
 app.post('/api/oferta', auth, h(async req => {
