@@ -57,7 +57,7 @@ Las usa Peritajes. La pantalla aplica los mismos porcentajes sobre InfoAuto (si 
 Mandar `APP_TOKEN` en el header `x-api-key`.
 
 - `GET /api/estado`: si el servidor está conectado a Nexo.
-- `GET /api/dolar`: dólar blue, para los avisos en dólares.
+- `GET /api/dolar`: dólar Banco Nación, billete, compra (`dolar.js`), para los avisos en dólares.
 - `GET /api/reglas`: las reglas de `/api/cotizar` (`hasta: null` = sin tope).
 - `GET /api/buscar?q=208 allure 2017`: versiones (gratis).
 - `GET /api/precios/:codia`: precios por año si la versión ya fue consultada (gratis), si no `precios: null`.
@@ -93,3 +93,5 @@ Respuesta:
 ```
 
 Si la versión no está consultada y no mandás `gastarConsulta: true`, responde `necesitaConsulta: true` sin gastar nada. Con `q`, usa la primera versión que coincide y devuelve las otras en `alternativas`.
+
+Al copiar una página de Mercado Libre, el texto no trae los filtros aplicados. Se leen de los links «Saltar a…» del HTML copiado y, si faltan, de la dirección con que se abrió la búsqueda (`Filtros.deDireccion`).

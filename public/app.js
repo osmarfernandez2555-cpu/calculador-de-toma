@@ -44,6 +44,11 @@ function msg(t, err) { $('ms').textContent = t; $('ms').className = 'msg' + (err
 // Caja, tracción, puertas, cabina y motor de la versión de InfoAuto elegida (filtros.js).
 const version = () => { const i = state.r?.infoauto || {}; return (i.versiones || []).find(v => v.codia === i.codia)?.nombre || ''; };
 const filtros = () => Filtros.delAuto(mismoAuto() || !$('auto').value.trim() ? state.q?.auto : $('auto').value, mismoAuto() ? version() : '', { caja: $('f-caja').value, trac: $('f-trac').value });
+// Con qué dólar se pasaron a pesos los avisos en US$, si alguno cuenta.
+function notaDolar(c) {
+  const n = c.ok.filter(x => x.moneda === 'USD').length, d = num($('dolar').value), o = state.r?.dolar || {}; if (!n || !d) return '';
+  return `. ${n} en dólares, a ${fmt(d)} (${Math.round(o.valor) === d ? [o.tipo, o.fecha].filter(Boolean).join(', ') : 'cargado a mano'})`;
+}
 function lista() {
   const r = state.r; if (!r) return [];
   const dol = num($('dolar').value), km = num(state.q?.km), anio = num(state.q?.anio), f = Filtros.delAuto(state.q?.auto, version(), { caja: $('f-caja').value, trac: $('f-trac').value });
@@ -97,10 +102,10 @@ function render() {
   const fila = (a, sub, b, k = '') => `<tr class="${k}"><td>${a}${sub ? `<span class="sub">${sub}</span>` : ''}</td><td class="num">${b}</td></tr>`;
   $('cuerpo').innerHTML = `
     ${hay ? `<div class="big num">${fmt(c.of)}</div><p class="sujeto">Precio sujeto a peritaje</p>` : `<p class="empty">${r.infoauto.buscando ? 'Buscando InfoAuto…' : 'Falta el precio de InfoAuto o los avisos de Mercado Libre para recomendar un precio.'}</p>`}
-    ${isFinite(c.mercado) || r.infoauto.buscando ? '' : `<div class="falta"><b>Falta el precio de mercado.</b> ${hay ? 'Por ahora el recomendado sale solo de InfoAuto.' : ''}<a class="go" id="l-falta" target="_blank" rel="noopener" href="${esc($('l-ml').href)}">${esc($('l-ml').textContent)}</a><span class="small">En esa página apretá Ctrl + A y Ctrl + C. Después volvé y tocá:</span><button class="gh" type="button" data-pegar>Pegar y calcular</button></div>`}
+    ${isFinite(c.mercado) || r.infoauto.buscando ? '' : `<div class="falta"><b>Falta el precio de mercado.</b> ${hay ? 'Por ahora el recomendado sale solo de InfoAuto.' : ''}<a class="go" id="l-falta" target="_blank" rel="noopener" href="${esc($('l-ml').href)}">${esc($('l-ml').textContent)}</a><span class="small">En esa página apretá Ctrl + A y Ctrl + C. Después volvé y tocá:</span><button class="gh" type="button" data-pegar>Pegar y calcular</button><textarea class="aca" id="aca" rows="1" aria-label="Pegar la página copiada" placeholder="O hacé clic acá y apretá Ctrl + V"></textarea><p class="paso" id="m-falta" role="status">${esc(r.aviso || '')}</p></div>`}
     <table><tbody>
       ${fila('Valor de InfoAuto', c.ia > 0 || r.infoauto.buscando ? '' : 'Falta: sin este dato el valor sale solo del mercado', c.ia > 0 ? fmt(c.ia) : 'Sin dato', 'toma')}
-      ${fila('Precio de mercado (Mercado Libre)', isFinite(c.mercado) ? `Tercio más barato de ${c.ok.length} avisos ${c.anios.length > 1 ? `de ${c.anios[0]} a ${c.anios.at(-1)}` : `de ${c.anios[0]}`}, sin el más barato ni el más caro${ft ? '. Solo ' + esc(ft) : ''}` : c.ok.length ? `Avisos parecidos: ${c.ok.length}. Hacen falta ${MINIMO}` : 'Faltan los avisos', isFinite(c.mercado) ? fmt(c.mercado) : 'Falta', 'toma')}
+      ${fila('Precio de mercado (Mercado Libre)', isFinite(c.mercado) ? `Tercio más barato de ${c.ok.length} avisos ${c.anios.length > 1 ? `de ${c.anios[0]} a ${c.anios.at(-1)}` : `de ${c.anios[0]}`}, sin el más barato ni el más caro${ft ? '. Solo ' + esc(ft) : ''}${esc(notaDolar(c))}` : c.ok.length ? `Avisos parecidos: ${c.ok.length}. Hacen falta ${MINIMO}` : 'Faltan los avisos', isFinite(c.mercado) ? fmt(c.mercado) : 'Falta', 'toma')}
       ${hay ? fila('Valor de toma del mercado', deToma(c), fmt(c.base), 'toma')
         + fila('Arreglos que vio el perito', '', resta(c.rep))
         + fila('Pulido, abrillantado y limpieza de interior', '', resta(c.pul))
@@ -144,7 +149,7 @@ function render() {
     const pr = !x.precio ? `<input type="text" inputmode="numeric" placeholder="precio" aria-label="Precio de este aviso" data-precio="${x.i}">` : esc(x.moneda === 'USD' ? `US$ ${Math.round(x.precio).toLocaleString('es-AR')}` : fmt(x.precio));
     return `<tr class="${x.off || x.fuera || xIds.has(x.i) ? 'out' : ''}"><td><input type="checkbox" aria-label="Usar esta publicación" data-i="${x.i}" ${x.off ? '' : 'checked'}></td><td>${tit}<br><span class="small">${esc(x.fuente || '')}</span> ${tag}</td><td class="num">${esc(x.anio || '—')}</td><td class="num">${x.km ? esc(kmf(x.km)) : `<input type="text" inputmode="numeric" placeholder="km" aria-label="Km de esta publicación" data-km="${x.i}">`}</td><td class="num">${pr}</td></tr>`;
   }).join('');
-  $('dolar-f').textContent = r.dolar?.fuente ? `Dólar sugerido: ${r.dolar.tipo || ''} ${fmt(r.dolar.valor)} (${r.dolar.fuente}).` : '';
+  $('dolar-f').textContent = r.dolar?.fuente ? `Dólar ${r.dolar.tipo || ''}: ${fmt(r.dolar.valor)}${r.dolar.fecha ? ` (${r.dolar.fecha})` : ''}.` : '';
 
   resumen = isFinite(c.of)
     ? [`CUENTA INTERNA TUTU`, `${titulo} · ${kmf(num(q.km))}`,
@@ -250,9 +255,14 @@ function leerML(L) {
   });
   return out;
 }
+// Lo que pasó al pegar se dice en los tres lugares donde se puede estar mirando.
+function decir(t, err) {
+  $('m-pega').textContent = t; $('m-pega').className = 'msg' + (err ? ' err' : ''); msg(t, err);
+  if (state.r) { state.r.aviso = t; save(); } if ($('m-falta')) $('m-falta').textContent = t;
+}
 // Mercado Libre no deja que el sistema lea sus páginas: de un link se aprovecha lo que dice la dirección.
 function pegarLink(u) {
-  const di = (t, err) => { $('m-pega').textContent = t; $('m-pega').className = 'msg' + (err ? ' err' : ''); msg(t, err); };
+  const di = decir;
   let url; try { url = new URL(u); } catch (e) { url = null; }
   if (!url || url.protocol !== 'https:' || !/(^|\.)mercadolibre\.com(\.ar)?$/.test(url.hostname)) return di('Ese link no es de Mercado Libre.', true);
   if (!state.r || !mismoAuto()) return di('Primero completá el auto, el año y los km, y tocá «Cotizar».', true);
@@ -279,7 +289,7 @@ function otraVersion() {
 }
 // links: [[texto, dirección]] de la página, para que cada aviso de la lista abra el original.
 function pegar(texto, links) {
-  const di = (t, err) => { $('m-pega').textContent = t; $('m-pega').className = 'msg' + (err ? ' err' : ''); msg(t, err); };
+  const di = decir;
   const auto = $('auto').value.trim(), anio = Math.round(num($('anio').value)), km = num($('km').value);
   if (!auto || !anio || !km) return di('Primero completá el auto, el año y los km de arriba.', true);
   const L = texto.replace(/[\u200b-\u200f\ufeff]/g, '').replace(/\u00a0/g, ' ').split(/\r?\n/).map(x => x.trim()).filter(Boolean);
@@ -291,11 +301,11 @@ function pegar(texto, links) {
     links.forEach(([t, h]) => { const k = norm(String(t)).trim(); if (k && /^https:/.test(h)) (mapa[k] ||= []).push(h); });
     nue.forEach(c => { c.url = mapa[norm(c.titulo)]?.shift() || ''; });
   }
-  const pag = Filtros.dePagina(L);
+  const prop = Filtros.propia(links), pag = { ...(prop ? Filtros.deDireccion(prop) : Filtros.deAbierta(state.r?.abierta || $('l-ml').href, L)), ...Filtros.dePagina(L) };
   if (!state.q || state.q.auto !== auto || state.q.anio !== anio) { if (state.q) autoNuevo(); state = { r: null, q: null }; }
   state.q = { auto, anio, km };
   state.r ||= vacio();
-  const todas = state.r.comparables, clave = c => [norm(c.titulo), c.anio, c.km, c.precio, c.moneda].join('|'), vistas = new Map(todas.map(c => [clave(c), c]));
+  const todas = state.r.comparables, clave = c => [norm(c.titulo), c.anio, c.km, c.precio, c.moneda, norm(c.fuente)].join('|'), vistas = new Map(todas.map(c => [clave(c), c]));
   let n = 0, rep = 0;
   nue.forEach(c => {
     const ya = vistas.get(clave(c)); if (ya) { ya.pag = { ...ya.pag, ...pag }; rep++; return; }
@@ -308,7 +318,7 @@ function pegar(texto, links) {
   render(); save();
   if (!state.r.infoauto.valor && !state.r.infoauto.visto) completar();
   di([`Avisos de Mercado Libre cargados: ${n}. Sirven ${c.ok.length}.`, Object.keys(fuera).length ? `No cuentan: ${Object.entries(fuera).map(([k, v]) => `${v} por ${k}`).join(', ')}.` : '', rep ? `Repetidos que no sumé: ${rep}.` : '', otra ? `Destildados por ser de otra versión: ${otra}.` : '',
-    raras.length ? `Casi ningún aviso dice «${raras.join(' ')}»: revisá en la tabla que sean de esa versión.` : '', !faltan ? '' : antes < ultimo(f) ? 'Son pocos: abrí Mercado Libre de nuevo con el botón, que ahora busca más amplio, y traé esa página también.' : 'Ya se buscó lo más amplio posible y no alcanza: por ahora vale InfoAuto, o sumá a mano los avisos que conozcas.', todas.some(c => c.moneda === 'USD') && !num($('dolar').value) ? 'Hay avisos en dólares: cargá el dólar en «Cambiar un gasto o el precio» para que cuenten.' : ''].filter(Boolean).join(' '));
+    raras.length ? `Casi ningún aviso dice «${raras.join(' ')}»: revisá en la tabla que sean de esa versión.` : '', !faltan ? '' : antes < ultimo(f) ? 'Son pocos: tocá de nuevo el botón verde, que ahora busca más amplio, y copiá esa página también.' : 'Ya se buscó lo más amplio posible y no alcanza: por ahora vale InfoAuto, o sumá a mano los avisos que conozcas.', todas.some(c => c.moneda === 'USD') && !num($('dolar').value) ? 'Hay avisos en dólares: cargá el dólar en «Cambiar un gasto o el precio» para que cuenten.' : ''].filter(Boolean).join(' '));
 }
 
 function pintarHist() {
@@ -391,7 +401,8 @@ async function completar() {
   const { r } = state;
   api('/api/dolar').then(d => {
     if (d.error || state.r !== r) return;
-    r.dolar = d; if (!num($('dolar').value)) $('dolar').value = Math.round(d.valor).toLocaleString('es-AR');
+    const blue = r.dolar?.tipo === 'blue' && num($('dolar').value) === Math.round(r.dolar.valor);
+    r.dolar = d; if (blue || !num($('dolar').value)) $('dolar').value = Math.round(d.valor).toLocaleString('es-AR');
     render(); save();
   });
   await traerInfoauto();
@@ -458,11 +469,14 @@ $('a-add').addEventListener('click', () => {
   ['a-anio', 'a-km', 'a-precio'].forEach(id => $(id).value = '');
   render(); save();
 });
-$('pega').addEventListener('paste', e => {
-  const t = e.clipboardData?.getData('text/plain') || ''; if (!t) return;
+const fallo = x => { console.error(x); decir('Se copió, pero no pude leer los avisos. Recargá esta página (F5) y probá de nuevo; si sigue, avisale a Adrian.', true); };
+const linksDe = html => html ? [...new DOMParser().parseFromString(html, 'text/html').querySelectorAll('a[href]')].map(a => [a.textContent, a.getAttribute('href')]) : null;
+// Ctrl + V sirve en el cuadro y en cualquier parte de la página que no sea otro campo.
+document.addEventListener('paste', e => {
+  if (!['pega', 'aca'].includes(e.target.id) && e.target.closest?.('input, textarea, select')) return;
+  const t = e.clipboardData?.getData('text/plain') || ''; if (!t.trim()) return;
   e.preventDefault(); $('pega').value = '';
-  const html = e.clipboardData.getData('text/html');
-  pegar(t, html && [...new DOMParser().parseFromString(html, 'text/html').querySelectorAll('a[href]')].map(a => [a.textContent, a.getAttribute('href')]));
+  try { pegar(t, linksDe(e.clipboardData.getData('text/html'))); } catch (x) { fallo(x); }
 });
 $('pega').addEventListener('change', () => { const t = $('pega').value; if (t.trim()) { pegar(t); $('pega').value = ''; } });
 $('wa').addEventListener('click', async () => {
@@ -549,14 +563,21 @@ addEventListener('storage', e => {
   if (e.key !== LLEGO || !e.newValue) return;
   const l = JSON.parse(e.newValue); if (l.q?.auto === state.q?.auto && l.q?.anio === state.q?.anio && l.q?.km === state.q?.km) pegar(l.t, l.a);
 });
-const viaje = () => { try { localStorage.setItem(VIAJE, JSON.stringify({ ...snap(), p: DESDE_PERITAJE, t: Date.now() })); } catch (e) {} };
+const viaje = () => { if (state.r) { state.r.abierta = $('l-ml').href; save(); } try { localStorage.setItem(VIAJE, JSON.stringify({ ...snap(), p: DESDE_PERITAJE, t: Date.now() })); } catch (e) {} };
 $('l-ml').addEventListener('click', viaje); $('cuerpo').addEventListener('click', e => { if (e.target.id === 'l-falta') viaje(); });
 // «Pegar y calcular»: lee lo copiado cuando la persona toca el botón. Si el navegador no deja, se pega a mano.
 document.addEventListener('click', async e => {
   if (!e.target.closest('[data-pegar]')) return;
-  let t = ''; try { t = await navigator.clipboard.readText(); } catch (x) {}
-  if (t.trim()) return pegar(t);
-  $('s-traer').open = true; $('m-pega').textContent = 'No pude leer lo copiado. Pegalo en este recuadro con Ctrl + V.'; $('m-pega').className = 'msg err'; $('pega').focus();
+  let t = '', h = '', no = false;
+  decir('Leyendo lo copiado…');
+  const lento = setTimeout(() => decir('Si Chrome pregunta arriba a la izquierda, tocá «Permitir». Si no, hacé clic en el cuadro blanco y apretá Ctrl + V.', true), 1500);
+  try {
+    const it = (await navigator.clipboard.read())[0], leer = async k => it?.types.includes(k) ? (await it.getType(k)).text() : '';
+    t = await leer('text/plain'); h = await leer('text/html');
+  } catch (x) { try { t = await navigator.clipboard.readText(); } catch (y) { no = true; } }
+  clearTimeout(lento);
+  if (t.trim()) { try { pegar(t, linksDe(h)); } catch (x) { fallo(x); } return; }
+  decir(no ? 'Chrome no me deja leer lo copiado. Hacé clic en el cuadro blanco, apretá Ctrl + V y se calcula igual.' : 'No hay nada copiado. En la página de Mercado Libre apretá Ctrl + A, después Ctrl + C, y volvé.', true);
 });
 
 const traido = deBoton();

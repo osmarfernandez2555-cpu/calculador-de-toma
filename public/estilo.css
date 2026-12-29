@@ -120,3 +120,6 @@ tr.toma td{font-weight:700}
 .ojo{background:#fff6e5;color:#6b3a00;border-radius:12px;padding:10px 14px;font-weight:700}
 .ticket select{background:#f3f6fa;color:#0F1B2A;border-color:#d6dee8}
 .falta .gh{width:100%;margin-top:8px}
+
+.falta .paso{margin:8px 0 0;font-weight:700}.falta .paso:empty{display:none}
+.falta .aca{width:100%;margin-top:8px;min-height:48px;height:48px;resize:none;background:#fff;color:#1b2333;border:1px dashed #a07a3c;border-radius:10px;padding:12px}.falta .aca::placeholder{color:#6b3a00;opacity:1}

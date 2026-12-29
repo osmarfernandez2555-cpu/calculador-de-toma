@@ -250,14 +250,11 @@ app.get('/api/estado', auth, h(async () => {
 
 app.get('/api/reglas', (req, res) => res.json({ ok: true, reglas: REGLAS, nota: 'Los dos porcentajes se suman y se aplican sobre el precio de InfoAuto' }));
 
-// GET /api/dolar: dólar blue, para los avisos publicados en dólares
-const dolar = { t: 0, v: null };
+// GET /api/dolar: Banco Nación compra, para los avisos publicados en dólares
 app.get('/api/dolar', auth, h(async () => {
-  if (dolar.v && Date.now() - dolar.t < 30 * 60 * 1000) return dolar.v;
-  const j = await fetch(process.env.DOLAR_URL || 'https://dolarapi.com/v1/dolares/blue', { signal: AbortSignal.timeout(10000) }).then(r => r.json()).catch(() => null);
-  if (!j || !(Number(j.venta) > 0)) throw err('No pude traer el dólar', 502);
-  dolar.t = Date.now(); dolar.v = { valor: Number(j.venta), tipo: 'blue', fuente: 'DolarApi, ' + String(j.fechaActualizacion || '').slice(0, 10).split('-').reverse().join('/') };
-  return dolar.v;
+  const d = await require('./dolar').actual();
+  if (!d) throw err('No pude traer el dólar de Banco Nación', 502);
+  return { ...d, fuente: `Banco Nación, ${d.fecha}` };
 }));
 
 // POST /api/consejos { auto, anio, km }: recall, fallas, mantenimiento y argumentos para el vendedor.

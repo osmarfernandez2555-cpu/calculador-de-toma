@@ -50,6 +50,23 @@ const Filtros = (() => {
     }
     return f;
   }
+  // Al copiar la página, Chrome no copia los filtros aplicados (son botones). Sí copia los links «Saltar a…», que llevan la dirección
+  // de la búsqueda con sus filtros.
+  function deDireccion(u) {
+    let d; try { d = decodeURIComponent(String(u).split('#')[0].split('?')[0]).toLowerCase(); } catch (e) { return {}; }
+    const f = {}, m = d.match(/_doors_(\d)-(\d)/);
+    if (/_transmission_370876|\/automatica(\/|$)/.test(d)) f.caja = 'automática'; else if (/_transmission_370877|\/manual(\/|$)/.test(d)) f.caja = 'manual';
+    if (/_traction\*control_370880/.test(d)) f.trac = '4x4'; else if (/_traction\*control_370879/.test(d)) f.trac = '4x2';
+    if (m && m[1] === m[2]) f.puertas = +m[1];
+    return f;
+  }
+  const propia = links => (links || []).map(x => x[1]).find(h => /^https:\/\/[a-z]+\.mercadolibre\.com\.ar\/[^#]*#(root-app|results|cb1-edit)$/i.test(h || '')) || '';
+  // Sin esos links (solo texto), vale el filtro con que se abrió la página, si Mercado Libre ya no ofrece elegirlo.
+  function deAbierta(u, L) {
+    const f = deDireccion(u), ofrece = t => L.some(l => norm(l) === t);
+    if (ofrece('transmision')) delete f.caja; if (ofrece('control de traccion')) delete f.trac; if (ofrece('puertas')) delete f.puertas;
+    return f;
+  }
   // Por qué un aviso no es de la misma versión ('' si lo es). Si no dice la caja o la tracción, tampoco cuenta: no se sabe qué es.
   function motivo(f, aviso) {
     const t = leer(aviso.titulo), p = aviso.pag || {}, propio = aviso.origen !== 'pegada';
@@ -78,6 +95,6 @@ const Filtros = (() => {
   const texto = f => [f.caja, f.trac, f.puertas ? f.puertas + ' puertas' : '', f.cabina ? 'cabina ' + f.cabina : '', f.motor ? 'motor ' + f.motor.toFixed(1) : ''].filter(Boolean).join(', ');
   // Palabras de la versión de InfoAuto que sirven para reconocerla en un título (SRV, LTZ, Allure…).
   const palabras = v => sacar(v).split(/[^a-z0-9.]+/).filter(x => /[a-z]/.test(x) && x.length > 1 && !/^([\d.]+(hp|cv|v|td|t|tdi)?|t?tdi?|tdci|dci|hdi|thp|tsi|nafta|diesel|gnc|turbo|dc|cd|sc|cs|cab|ptas?|hp|cv|abs|ab|l\d+|new|nuev[oa]|linea|hev|hybrid|[\d.]+mpi)$/.test(x));
-  return { leer, delAuto, dePagina, motivo, direccion, texto, sacar, palabras };
+  return { leer, delAuto, dePagina, deDireccion, propia, deAbierta, motivo, direccion, texto, sacar, palabras };
 })();
 if (typeof module === 'object') module.exports = Filtros;
