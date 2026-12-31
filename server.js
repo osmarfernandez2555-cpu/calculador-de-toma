@@ -221,6 +221,7 @@ async function consultarPrecios(codia) {
 
 // ===================== API =====================
 const app = express();
+app.use('/api/informe', express.json({ limit: '15mb' }));
 app.use(express.json());
 
 // Las personas entran con el mail de los accesos; Peritajes, con APP_TOKEN.
@@ -292,6 +293,17 @@ app.post('/api/oferta', auth, h(async req => {
   const r = await fetch(PANEL + '/api/entrar/oferta', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ ...d, llave }), signal: AbortSignal.timeout(30000) }).catch(() => null);
   const j = r && await r.json().catch(() => null);
   if (!r || !r.ok || !j) throw err((j && j.error) || 'la app no respondió. Probá de nuevo.', 502);
+  return j;
+}));
+
+// POST /api/informe { dominio, auto, dataB64 }: deja en Drive (RESPALDO APPSHEET) una copia del informe que se bajó, con la llave de la persona.
+app.post('/api/informe', auth, h(async req => {
+  const llave = (/(?:^|;\s*)sesion=([^;]+)/.exec(req.headers.cookie || '') || [])[1];
+  if (!llave) throw err('Entrá con tu mail para guardar el informe.', 403);
+  const { dominio, auto, version, dataB64 } = req.body || {};
+  const r = await fetch(PANEL + '/api/entrar/informe', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ web: 'toma', llave, tipo: 'toma', dominio, auto, version, dataB64 }), signal: AbortSignal.timeout(60000) }).catch(() => null);
+  const j = r && await r.json().catch(() => null);
+  if (!r || !r.ok || !j) throw err((j && j.error) || 'No se pudo guardar la copia.', 502);
   return j;
 }));
 

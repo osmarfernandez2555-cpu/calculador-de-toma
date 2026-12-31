@@ -520,12 +520,19 @@ $('wa').addEventListener('click', async () => {
   const t = ['*TUTU AUTOMOTORES*', '*Informe de toma*', d.titulo, d.sub, '', ...d.v3.map(([a, b]) => `${a}: ${b}`), '', ...d.filas.slice(1).map(([a, b]) => `${a}: ${b}`), '', `*Precio que ofrece Tutu: ${d.total}*`, '', ...LEGAL].join('\n');
   try { await navigator.clipboard.writeText(t); $('m-inf').textContent = 'Informe copiado. Pegalo en WhatsApp.'; } catch (e) { $('m-inf').textContent = 'No se pudo copiar.'; }
 });
+// Copia en Drive (RESPALDO APPSHEET). Va aparte: si falla, el PDF se baja igual.
+function respaldar(inf, blob) {
+  const f = new FileReader(), dominio = $('dom').value;
+  f.onload = () => api('/api/informe', { method: 'POST', body: JSON.stringify({ dominio, auto: inf.titulo, version: JSON.stringify(inf), dataB64: f.result.split(',')[1] }) }).then(r => { if (r && r.error) throw new Error(r.error); }).catch(e => console.error('respaldo', e));
+  f.readAsDataURL(blob);
+}
 $('pdf').addEventListener('click', async () => {
   if (!state.inf) return;
   try {
     const a = document.createElement('a');
     a.download = ('Informe de toma ' + state.inf.titulo).replace(/[^\p{L}\p{N} .-]/gu, '') + '.pdf';
-    a.href = URL.createObjectURL(await hacerPdf()); a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 60e3);
+    const blob = await hacerPdf(), inf = state.inf;
+    a.href = URL.createObjectURL(blob); a.click(); respaldar(inf, blob); setTimeout(() => URL.revokeObjectURL(a.href), 60e3);
     $('m-inf').textContent = 'PDF listo.';
   } catch (e) { $('m-inf').textContent = 'No se descargó el PDF. Podés usar «Copiar para WhatsApp».'; }
 });
